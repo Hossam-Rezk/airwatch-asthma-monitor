@@ -169,7 +169,10 @@ function updateStatus(s) {
   const pill = $("connPill");
   pill.textContent = STATE_TEXT[shown];
   pill.className = `pill ${shown}`;
-  $("connMessage").textContent = s.message;
+  const msg = $("connMessage");
+  const notice = state.notice && state.notice.until > Date.now() ? state.notice : null;
+  msg.textContent = notice ? notice.text : s.message;
+  msg.className = `conn-message ${notice ? notice.cls : ""}`;
   const nav = $("navStatus");
   nav.dataset.state = shown;
   nav.querySelector(".label").textContent = s.state === "disconnected" ? "Pico not connected"
@@ -190,6 +193,7 @@ function updateStatus(s) {
     sel.value = s.port;
   }
   $("refreshPorts").disabled = active;
+  $("setupBtn").disabled = state.busy;
 }
 
 async function loadPorts() {
@@ -233,6 +237,36 @@ async function toggleConnection() {
   }
 }
 
+// Copies the firmware onto the Pico (replaces the manual Thonny step), then reconnects.
+async function setupPico() {
+  const port = (state.status && state.status.port) || $("portSelect").value || null;
+  if (port === "DEMO") {
+    state.notice = { text: "The demo Pico needs no setup. Choose a real Pico in the port list.", cls: "error", until: Date.now() + 8000 };
+    if (state.status) updateStatus(state.status);
+    return;
+  }
+  if (!confirm("Install the AirWatch firmware on the Pico?\n\nThis copies main.py, config.py, sensors.py and alerts.py " +
+    "onto the board (replacing any older copies) and restarts it. Close Thonny first.")) return;
+  const btn = $("setupBtn"), connect = $("connectBtn");
+  state.busy = true;
+  btn.disabled = connect.disabled = true;
+  state.notice = { text: "Copying the firmware to the Pico… this takes about 10 seconds.", cls: "", until: Infinity };
+  if (state.status) updateStatus(state.status);
+  try {
+    const { result, status } = await api("/api/setup-pico", { method: "POST", body: JSON.stringify({ port }) });
+    const text = result.ok ? `${result.message} ${status.state === "connected" ? "Connected again." : "Press Connect when it is ready."}` : result.message;
+    state.notice = { text, cls: result.ok ? "ok" : "error", until: Date.now() + 12000 };
+    state.busy = false;
+    updateStatus(status);
+    loadPorts();
+  } catch (e) {
+    state.busy = false;
+    state.notice = { text: "The dashboard server is not responding. Is it still running?", cls: "error", until: Date.now() + 12000 };
+  } finally {
+    btn.disabled = connect.disabled = false;
+  }
+}
+
 // ---------------------------------------------------------------- polling
 async function poll() {
   try {
@@ -264,6 +298,7 @@ async function init() {
   route();
   $("connectBtn").addEventListener("click", toggleConnection);
   $("refreshPorts").addEventListener("click", loadPorts);
+  $("setupBtn").addEventListener("click", setupPico);
   try {
     state.meta = await api("/api/meta");
   } catch (e) {

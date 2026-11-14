@@ -79,6 +79,11 @@ select:focus, .btn:focus-visible, .icon-btn:focus-visible { outline: 2px solid v
 .btn-primary.is-disconnect { background: #fff; color: var(--danger); box-shadow: inset 0 0 0 1px #f3c4c4; }
 .btn-primary.is-disconnect:hover:not(:disabled) { background: var(--danger-soft); }
 .btn-ghost { background: var(--bg); color: var(--text); border: 1px solid var(--border); }
+.btn-link { background: none; color: var(--brand); padding: 8px 4px 0; font-size: .86rem; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.btn-link svg { width: 16px; height: 16px; }
+.btn-link:hover:not(:disabled) { text-decoration: underline; }
+.conn-message.ok { color: var(--safe); }
+.conn-message.error { color: var(--danger); }
 .icon-btn { width: 40px; flex: none; border: 1px solid var(--border); background: #fff; border-radius: 10px; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
 .icon-btn svg { width: 18px; height: 18px; }
 .icon-btn:hover { color: var(--text); }

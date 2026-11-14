@@ -175,6 +175,25 @@ To use other pins, change the `PIN_…` values in `pico/config.py`.
 
 ## Step 4 – Copy the firmware to the Pico
 
+**The one-click way (recommended).** Do Step 5 and Step 6 first, so the dashboard is running. Then:
+
+1. Plug in the Pico (MicroPython installed, Thonny closed).
+2. On the dashboard, press **Set up Pico (install firmware)** under the Connect button and confirm.
+3. After about 10 seconds the files are on the Pico, it restarts, and the dashboard connects to it.
+
+You can do the same without the dashboard. On Windows, double-click **`setup_pico.bat`**. On
+Linux or macOS, run:
+
+```bash
+./start.sh --setup-pico
+```
+
+Repeat this whenever you change a file in the `pico/` folder, such as `config.py`. It uses
+[mpremote](https://docs.micropython.org/en/latest/reference/mpremote.html), the official MicroPython
+tool, which the start script installs.
+
+**The manual way with Thonny**, if the one-click setup does not work for you:
+
 1. Install **Thonny** from <https://thonny.org>.
 2. Open Thonny. In the bottom-right corner, click the interpreter name and choose
    **MicroPython (Raspberry Pi Pico)**. The Shell shows `>>>`.
@@ -187,7 +206,7 @@ To use other pins, change the `PIN_…` values in `pico/config.py`.
 7. Unplug the Pico and plug it back in. The LED blinks blue while it starts. `main.py` now runs by
    itself whenever the Pico has power.
 
-Whenever you edit `pico/config.py`, save it to the Pico again the same way.
+Whenever you edit `pico/config.py`, copy it to the Pico again, with **Set up Pico** or with Thonny.
 
 ---
 
@@ -225,7 +244,7 @@ or by downloading the ZIP from the GitHub page (**Code → Download ZIP**) and u
 ```
 
 The first start creates a private Python environment (`.venv`) and installs the packages: `flask`,
-`pyserial`, `scikit-learn` and `waitress`. This takes 1–2 minutes and needs internet. Later starts
+`pyserial`, `scikit-learn`, `waitress` and `mpremote`. This takes 1–2 minutes and needs internet. Later starts
 take a few seconds and work offline.
 
 When you see `Dashboard running at http://127.0.0.1:5000`, your browser opens the dashboard by
@@ -307,6 +326,7 @@ Start options, which work the same with `start.bat`, `./start.sh` or `python pc/
 | `--demo` | Adds **"Demo Pico (simulated readings)"** to the port list |
 | `--port 8080` | Uses another web port |
 | `--no-browser` | Does not open the browser |
+| `--setup-pico` | Copies the firmware onto the Pico and exits (`setup_pico.bat` does this) |
 
 **Pico side: `pico/config.py`.** Station name, pins, sample interval (3 s), calibration, LED and
 buzzer patterns, and the stand-alone thresholds.
@@ -396,7 +416,8 @@ outdoor data, while the Pico measures one spot with low-cost sensors. Treat the 
 |---|---|
 | `start.bat` says Python is missing | Install Python with "Add python.exe to PATH" ticked (Step 5), then run it again |
 | No Pico in the port list | Use a data cable and try another USB port. Check that MicroPython is installed (Step 3). Press the refresh button. |
-| "…is in use by another program" | Close Thonny or any serial monitor, then press Connect again |
+| "…is in use by another program" | Close Thonny or any serial monitor, then press Connect (or Set up Pico) again |
+| Set up Pico: "The Pico did not answer" | Unplug and replug the Pico and try again. If it still fails, MicroPython may be missing (Step 3), or use the manual Thonny way in Step 4. |
 | Connected, but "No data" | The Pico files are missing or have an error. Open the Pico in Thonny to see the message, fix it, close Thonny and replug the Pico. |
 | Air quality empty for the first 30 s | Normal: the MQ-135 is warming up |
 | "Temperature/humidity sensor is not giving valid readings" | Check the DHT-22 data wire is on GP15 and the sensor is on 3.3 V |
@@ -412,17 +433,19 @@ outdoor data, while the Pico measures one spot with low-cost sensors. Treat the 
 
 ```
 ├── start.bat / start.sh       one-click setup and start
+├── setup_pico.bat             copies the firmware onto the Pico (= start.bat --setup-pico)
 ├── requirements.txt
 ├── pc/                        runs on the computer
 │   ├── app.py                 web server, API and wiring of the parts below
 │   ├── pico_link.py           USB serial connection, auto-reconnect, demo device
+│   ├── pico_setup.py          one-click firmware install (mpremote)
 │   ├── analysis.py            ML engine + rule engine (same output format)
 │   ├── settings.py            settings, including USE_RULE_BASED_FALLBACK
 │   ├── train_model.py         preprocessing, model comparison, evaluation, report
 │   ├── data/                  Kaggle dataset (+ readings_log.csv at run time)
 │   ├── model/                 model.joblib, metrics.json, model_report.md
 │   └── static/                dashboard (HTML, CSS, JS; graphs need no external library)
-├── pico/                      copy these four files onto the Pico
+├── pico/                      the four files that go onto the Pico (Set up Pico copies them)
 │   ├── main.py                USB protocol, sampling loop, stand-alone fallback
 │   ├── config.py              pins, calibration, intervals, thresholds
 │   ├── sensors.py             DHT-22, MQ-135, Sharp dust sensor drivers

@@ -3,11 +3,13 @@
 
     python app.py            # opens http://127.0.0.1:5000 in your browser
     python app.py --demo     # also offers a simulated Pico, for trying it without hardware
+    python app.py --setup-pico   # copy the firmware in ../pico onto the Pico, then exit
 
 Endpoints used by the dashboard (local only by default, see settings.py):
     GET  /api/ports             serial ports, Picos first
     POST /api/connect           {"port": "COM5"} or {} to pick the first Pico found
     POST /api/disconnect
+    POST /api/setup-pico        copy the firmware onto the Pico, restart it and reconnect
     GET  /api/state?since=N     connection status, latest analysis and readings newer than N
     GET  /api/meta              units and colour bands for the graphs
     GET  /api/readings.csv      everything logged so far
@@ -25,8 +27,9 @@ from pathlib import Path
 from flask import Flask, jsonify, request, send_file, send_from_directory
 
 import analysis
+import pico_setup
 import settings
-from pico_link import PicoLink, find_ports
+from pico_link import DEMO_PORT, PicoLink, find_ports
 
 BASE = Path(__file__).resolve().parent
 STATIC = BASE / "static"
@@ -116,6 +119,25 @@ def create_app(demo=False):
     def disconnect():
         return jsonify(status=link.disconnect())
 
+    @app.post("/api/setup-pico")
+    def setup_pico():
+        port = (request.get_json(silent=True) or {}).get("port") or None
+        if port == DEMO_PORT:
+            return jsonify(result={"ok": False, "message": "Choose a real Pico port; the demo Pico needs no setup."},
+                           status=link.status())
+        port = port or link.port
+        if link.state != "disconnected":
+            link.disconnect()                # mpremote needs the port to itself
+        result = pico_setup.install(port)
+        if result["ok"]:
+            # the Pico restarts and its USB port comes back after a moment
+            for _ in range(10):
+                time.sleep(1)
+                if link.connect(result["port"])["state"] == "connected":
+                    break
+        result.pop("log", None)
+        return jsonify(result=result, status=link.status())
+
     @app.get("/api/state")
     def state():
         after = request.args.get("since", default=0, type=int)
@@ -145,9 +167,16 @@ def main():
     ap.add_argument("--demo", action="store_true", help="offer a simulated Pico in the port list")
     ap.add_argument("--port", type=int, default=settings.PORT, help="web server port")
     ap.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    ap.add_argument("--setup-pico", nargs="?", const="", metavar="COM_PORT",
+                    help="copy the firmware onto the Pico and exit (the Pico is found automatically)")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s", datefmt="%H:%M:%S")
     logging.getLogger("waitress").setLevel(logging.WARNING)
+
+    if args.setup_pico is not None:
+        result = pico_setup.install(args.setup_pico or None)
+        print("\n  " + result["message"] + "\n", flush=True)
+        return 0 if result["ok"] else 1
 
     app = create_app(demo=args.demo)
     url = "http://{}:{}".format("127.0.0.1" if settings.HOST in ("0.0.0.0", "") else settings.HOST, args.port)
@@ -164,4 +193,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
