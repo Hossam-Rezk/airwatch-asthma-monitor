@@ -19,6 +19,7 @@
       <nav class="nav-links" aria-label="Main">
         <a href="#dashboard" data-page="dashboard">Dashboard</a>
         <a href="#readings" data-page="readings">Readings</a>
+        <a href="#account" data-page="account" id="accountNav" hidden>Account</a>
         <a href="#help" data-page="help">Help</a>
       </nav>
       <div class="nav-status" id="navStatus" title="Pico connection">
@@ -77,6 +78,7 @@
                 <ul id="adviceList"></ul>
               </div>
               <ul class="issue-list" id="issueList"></ul>
+              <p class="cloud-note" id="cloudNote" hidden></p>
             </div>
           </div>
         </div>
@@ -97,6 +99,49 @@
             <thead><tr><th>Time</th><th>Temperature</th><th>Humidity</th><th>Air quality</th><th>Dust</th><th>Risk</th></tr></thead>
             <tbody id="readingsBody"><tr><td colspan="6" class="muted center">No readings yet.</td></tr></tbody>
           </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================= account (optional cloud) -->
+    <section class="page" id="page-account" hidden>
+      <div class="account-grid">
+        <div class="card">
+          <h2>Cloud account</h2>
+          <p class="muted small">Sign in with your AirWatch account. If the air stays at <strong>Danger</strong> for
+            5 minutes, your emergency contact gets an email with your readings and estimated location.
+            The dashboard keeps working without an account.</p>
+          <form id="cloudSignin" class="cloud-form" novalidate>
+            <label>Email<input type="email" name="email" autocomplete="email" required></label>
+            <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+            <button class="btn btn-primary" type="submit">Sign in</button>
+            <p class="muted small">No account yet? <a id="signupLink" target="_blank" rel="noopener">Create one on the AirWatch website</a>.</p>
+          </form>
+          <div id="cloudSignedIn" hidden>
+            <dl class="kv">
+              <dt>Signed in as</dt><dd id="cloudEmail"></dd>
+              <dt>Emergency contact</dt><dd id="cloudContact"></dd>
+              <dt>Danger emails</dt><dd id="cloudAlerts"></dd>
+            </dl>
+            <div class="btn-row">
+              <a class="btn btn-ghost" id="editProfile" target="_blank" rel="noopener">Edit my profile</a>
+              <button class="btn btn-ghost" id="cloudSignout" type="button">Sign out</button>
+            </div>
+          </div>
+          <p class="conn-message" id="cloudMsg" role="status"></p>
+        </div>
+        <div class="card" id="cloudLocationCard" hidden>
+          <h2>Location &amp; test</h2>
+          <p class="muted small">Sharing this computer's location makes the alert point to where you are. It is only
+            sent inside an alert email. Without it, the alert gives the approximate area of your internet connection.</p>
+          <dl class="kv">
+            <dt>Location</dt><dd id="cloudLocation">Not shared</dd>
+            <dt>Last alert</dt><dd id="cloudLast">None yet</dd>
+          </dl>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="shareLocation" type="button">Share my location</button>
+            <button class="btn btn-ghost" id="testAlert" type="button">Send test alert</button>
+          </div>
         </div>
       </div>
     </section>
@@ -142,5 +187,6 @@
 
   <script src="/static/charts.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/account.js"></script>
 </body>
 </html>

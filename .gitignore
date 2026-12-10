@@ -17,3 +17,6 @@ legacy/synthetic_dataset.csv
 .idea/
 .DS_Store
 Thumbs.db
+pc/data/cloud_session.json
+cloud/node_modules/
+cloud/.vercel/

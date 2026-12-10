@@ -1,0 +1,13 @@
+{
+  "name": "airwatch-cloud",
+  "private": true,
+  "description": "AirWatch cloud portal (accounts, patient profiles) and emergency-alert API, deployed on Vercel",
+  "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.119.2",
+    "nodemailer": "7.0.13"
+  }
+}

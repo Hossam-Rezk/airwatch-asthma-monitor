@@ -47,10 +47,11 @@ function el(tag, cls, text) {
 // ---------------------------------------------------------------- navigation
 function route() {
   const page = (location.hash || "#dashboard").slice(1);
-  const known = ["dashboard", "readings", "help"].includes(page) ? page : "dashboard";
+  const known = ["dashboard", "readings", "help", "account"].includes(page) ? page : "dashboard";
   document.querySelectorAll(".page").forEach((s) => (s.hidden = s.id !== `page-${known}`));
   document.querySelectorAll(".nav-links a").forEach((a) => a.classList.toggle("active", a.dataset.page === known));
   if (known === "dashboard") Object.values(state.charts).forEach((c) => c.chart.draw());
+  if (window.onPageShown) window.onPageShown(known);
 }
 
 // ---------------------------------------------------------------- graphs
@@ -282,6 +283,7 @@ async function poll() {
     state.lastId = data.last_id;
     updateStatus(data.status);
     if (data.analysis) updateAnalysis(data.analysis); else clearAnalysis();
+    if (window.onCloudBrief) window.onCloudBrief(data.cloud);
   } catch (e) {
     const nav = $("navStatus");
     nav.dataset.state = "disconnected";

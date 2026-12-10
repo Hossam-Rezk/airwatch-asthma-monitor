@@ -24,7 +24,9 @@ then run `start.bat --demo` (Windows) or `./start.sh --demo` (Linux/macOS).
 6. [Get the code and start the dashboard](#step-6--get-the-code-and-start-the-dashboard)
 7. [Connect the Pico and use the dashboard](#step-7--connect-the-pico-and-use-the-dashboard)
 8. [Calibrate the sensors (recommended)](#step-8--calibrate-the-sensors-recommended)
+9. [Cloud account and emergency emails (optional)](#step-9--cloud-account-and-emergency-emails-optional)
 - [Configuration](#configuration) · [AI fallback switch](#the-ai-fallback-switch) ·
+  [Deploy the cloud part](#deploy-the-cloud-part-supabase--vercel) ·
   [The AI model](#the-ai-model) · [Troubleshooting](#troubleshooting) · [Project layout](#project-layout)
 
 ---
@@ -306,6 +308,33 @@ print("dust volts  =", asyncio.run(SharpDustSensor().measure())["dust_v"])
 
 ---
 
+## Step 9 – Cloud account and emergency emails (optional)
+
+The dashboard works fully without this. With an account, your emergency contact is **emailed if the
+air stays at DANGER for 5 minutes in a row**, with the latest readings and your estimated location.
+
+1. Open the AirWatch website: **[airwatch-asthma.vercel.app](https://airwatch-asthma.vercel.app)** and press **Create account**. Confirm your email
+   with the link you receive, then sign in.
+2. On **Profile**, fill in your details and your **emergency contact** (name, email and WhatsApp number
+   in international format, for example `+201001234567`). Keep *Email my contact…* ticked and press
+   **Save changes**. You can edit everything later on the same page.
+3. In the dashboard on your computer open the **Account** tab and sign in with the same email and password.
+4. Press **Share my location** and allow it. The location is only sent inside an alert email.
+   Without it, the alert gives the approximate area of your internet connection instead.
+5. Press **Send test alert** and check that your contact received the email (also the spam folder).
+
+How the alert works:
+
+- The 5-minute timer starts at the first DANGER reading and restarts whenever the risk drops to
+  WARNING or SAFE. While it runs, the AI panel shows *"Your emergency contact will be emailed in m:ss"*.
+- After 5 minutes one email is sent. If the danger continues, another is sent every 30 minutes, never more often.
+- Every email is listed on the website under **Alerts** (time, readings, location link).
+- The email includes a WhatsApp button and the phone number of the patient, so the contact can reach them at once.
+- Signing out on the Account tab, unticking the box on the website, or setting `CLOUD_ENABLED = False`
+  in `pc/settings.py` turns the emails off. The computer must be online for an email to go out.
+
+---
+
 ## Configuration
 
 **PC side: `pc/settings.py`.** None of these settings appear in the dashboard.
@@ -318,6 +347,11 @@ print("dust volts  =", asyncio.run(SharpDustSensor().measure())["dust_v"])
 | `NO_DATA_WARNING_S` | `15` | Seconds without readings before "No data" is shown |
 | `HISTORY_POINTS` | `720` | Readings kept in memory |
 | `LOG_READINGS` | `True` | Write `pc/data/readings_log.csv` |
+| `CLOUD_ENABLED` | `True` | Show the Account tab and allow emergency emails. `False` = never use the internet |
+| `CLOUD_PORTAL_URL` | the Vercel site | Address of the cloud portal and its alert API |
+| `SUPABASE_URL` / `SUPABASE_KEY` | the project | Supabase project and its public (publishable) key |
+| `DANGER_ALERT_AFTER_S` | `300` | Seconds of continuous DANGER before the emergency email |
+| `DANGER_REPEAT_S` | `1800` | While DANGER continues, repeat the email this often |
 
 Start options, which work the same with `start.bat`, `./start.sh` or `python pc/app.py`:
 
@@ -427,6 +461,65 @@ outdoor data, while the Pico measures one spot with low-cost sensors. Treat the 
 | Linux: permission denied on `/dev/ttyACM0` | Run `sudo usermod -a -G dialout $USER`, then log out and back in |
 | Port 5000 is busy | Start with `--port 8080` |
 
+### Deploy the cloud part (Supabase + Vercel)
+
+Only needed if you want your own copy of the website instead of the existing one.
+
+**Supabase (accounts and database).**
+
+1. Create a project at [supabase.com](https://supabase.com) (the free plan is enough).
+2. In **SQL Editor**, run [`cloud/supabase/schema.sql`](cloud/supabase/schema.sql). It creates the
+   `profiles` and `alerts` tables with row-level security, so each user can only see their own rows.
+3. **Authentication → URL Configuration**: set *Site URL* to your Vercel address, e.g. `https://your-app.vercel.app`.
+4. **Authentication → Emails → SMTP Settings**: turn on custom SMTP with the same Gmail account as below
+   (host `smtp.gmail.com`, port `465`). Supabase's built-in mailer only delivers to members of your
+   Supabase team, so without this other people cannot confirm their sign-up.
+5. Copy the *Project URL* and the *publishable key* (Project Settings → API Keys) into
+   `cloud/config.js`, `cloud/api/alert.js` (or the Vercel variables below) and `pc/settings.py`.
+
+**Gmail app password (sends the alert emails).**
+
+1. Turn on 2-Step Verification for the Gmail account.
+2. Open [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords), create an app
+   password named *AirWatch* and copy the 16 characters. Never put it in the code.
+
+**Vercel (website and alert API).**
+
+1. Import the GitHub repository at [vercel.com/new](https://vercel.com/new) and set **Root Directory**
+   to `cloud`. No build command is needed.
+2. Under **Settings → Environment Variables** add:
+
+   | Name | Value |
+   |---|---|
+   | `SMTP_HOST` | `smtp.gmail.com` |
+   | `SMTP_PORT` | `465` |
+   | `SMTP_USER` | the Gmail address |
+   | `SMTP_PASS` | the app password (mark it *Sensitive*) |
+   | `MAIL_FROM` | optional, e.g. `AirWatch Alerts <you@gmail.com>` |
+   | `ALERT_COOLDOWN_MIN` | optional, default `30` |
+
+3. Deploy, then put the address into `CLOUD_PORTAL_URL` in `pc/settings.py`.
+
+To try the website and API on your computer without deploying: `cd cloud`, `npm install`, then
+`node _devserver.mjs` (Node 22+). It serves the site on http://localhost:3999 and sends emails to a
+throwaway [Ethereal](https://ethereal.email) test inbox instead of a real one.
+
+### How the cloud part is built
+
+```
+Pico ─USB─► dashboard (pc/app.py) ──DANGER for 5 min──► POST /api/alert (Vercel)
+                 │  cloud.py signs in to Supabase           │ checks the user's token, reads the
+                 │  and keeps the session on this PC        │ profile, emails the contact (Gmail SMTP),
+                 ▼                                          ▼ saves the alert row
+            Account tab                          Supabase: auth.users, profiles, alerts (RLS)
+                                                           ▲
+                         website (cloud/index.html) ───────┘ sign up / in, edit profile, alert history
+```
+
+The API runs as the signed-in user (their token and the public key), not with an admin key, so
+row-level security applies to it too. The patient's location comes from the browser on the monitor's
+computer when shared, otherwise from Vercel's IP-based location headers (city level).
+
 ---
 
 ## Project layout
@@ -440,6 +533,7 @@ outdoor data, while the Pico measures one spot with low-cost sensors. Treat the 
 │   ├── pico_link.py           USB serial connection, auto-reconnect, demo device
 │   ├── pico_setup.py          one-click firmware install (mpremote)
 │   ├── analysis.py            ML engine + rule engine (same output format)
+│   ├── cloud.py               optional: cloud sign-in and the 5-minute danger alert
 │   ├── settings.py            settings, including USE_RULE_BASED_FALLBACK
 │   ├── train_model.py         preprocessing, model comparison, evaluation, report
 │   ├── data/                  Kaggle dataset (+ readings_log.csv at run time)
@@ -450,6 +544,12 @@ outdoor data, while the Pico measures one spot with low-cost sensors. Treat the 
 │   ├── config.py              pins, calibration, intervals, thresholds
 │   ├── sensors.py             DHT-22, MQ-135, Sharp dust sensor drivers
 │   └── alerts.py              RGB LED and buzzer patterns
+├── cloud/                     optional website + alert API (Vercel), accounts in Supabase
+│   ├── index.html, portal.js  sign up / in, profile, emergency contact, alert history
+│   ├── config.js              Supabase URL and public key for the website
+│   ├── api/alert.js           POST /api/alert: emails the emergency contact
+│   ├── supabase/schema.sql    tables, row-level security and sign-up trigger
+│   └── _devserver.mjs         local test server (not deployed)
 └── legacy/                    the earlier Wi-Fi/HTTP server version, kept for reference
 ```
 

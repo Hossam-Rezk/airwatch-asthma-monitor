@@ -20,3 +20,13 @@ RECONNECT_EVERY_S = 2       # cable pulled out -> try to reconnect this often
 # --------------------------------------------------------------------------- data
 HISTORY_POINTS = 720        # readings kept in memory for the graphs (720 x 3 s = 36 min)
 LOG_READINGS = True         # append every reading to data/readings_log.csv
+
+# --------------------------------------------------------------------------- cloud account (optional)
+# Sign in on the dashboard's Account page to email your emergency contact when the air stays
+# dangerous. Set CLOUD_ENABLED = False to hide the Account page and never contact the internet.
+CLOUD_ENABLED = True
+CLOUD_PORTAL_URL = "https://airwatch-asthma.vercel.app"     # the deployed cloud portal (Vercel)
+SUPABASE_URL = "https://lrckqucxstdxgxsrxchu.supabase.co"
+SUPABASE_KEY = "sb_publishable_xK5kKPlyCq0aNCqYBTProA_3elRsMQ3"   # public key, safe to share
+DANGER_ALERT_AFTER_S = 300  # DANGER this long without a break -> email the emergency contact
+DANGER_REPEAT_S = 1800      # still DANGER -> repeat the email this often

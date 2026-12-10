@@ -185,3 +185,18 @@ ul.plain li { margin-bottom: 8px; }
   .legend-grid { grid-template-columns: 1fr; }
   .chart-box { height: 170px; }
 }
+
+/* account (optional cloud) */
+.account-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+.account-grid h2 { margin-bottom: 8px; }
+.cloud-form { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+.cloud-form label { display: flex; flex-direction: column; gap: 6px; font-size: .84rem; font-weight: 600; }
+.cloud-form input { font: inherit; font-weight: 400; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; }
+.cloud-form p { margin: 0; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 16px 0; font-size: .9rem; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+.btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.cloud-note { margin: 12px 0 0; font-size: .86rem; padding: 8px 12px; border-radius: 10px; background: var(--danger-soft); color: #991b1b; }
+.cloud-note.ok { background: var(--safe-soft); color: #166534; }
+@media (max-width: 820px) { .account-grid { grid-template-columns: 1fr; } }

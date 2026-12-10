@@ -27,6 +27,7 @@ from pathlib import Path
 from flask import Flask, jsonify, request, send_file, send_from_directory
 
 import analysis
+import cloud
 import pico_setup
 import settings
 from pico_link import DEMO_PORT, PicoLink, find_ports
@@ -44,8 +45,9 @@ log = logging.getLogger("app")
 class Store:
     """Recent readings for the graphs, and the latest analysis."""
 
-    def __init__(self, analyzer):
+    def __init__(self, analyzer, on_result=None):
         self.analyzer = analyzer
+        self.on_result = on_result       # optional extra (the cloud danger watch); errors are ignored
         self.lock = threading.Lock()
         self.points = deque(maxlen=settings.HISTORY_POINTS)
         self.counter = 0
@@ -67,6 +69,11 @@ class Store:
             self.latest = dict(result, ts=now, reading=point)
         if settings.LOG_READINGS:
             self._log(point)
+        if self.on_result:
+            try:
+                self.on_result(result["risk"], point)
+            except Exception:
+                log.exception("on_result hook failed")
         return result["risk"]
 
     def since(self, after):
@@ -92,9 +99,10 @@ class Store:
 def create_app(demo=False):
     app = Flask(__name__, static_folder=None)
     analyzer = analysis.make_analyzer(settings.USE_RULE_BASED_FALLBACK, BASE / "model" / "model.joblib")
-    store = Store(analyzer)
+    cloud_link = cloud.CloudLink()
+    store = Store(analyzer, on_result=cloud_link.observe)
     link = PicoLink(store.add, allow_demo=demo)
-    app.config.update(STORE=store, LINK=link)
+    app.config.update(STORE=store, LINK=link, CLOUD=cloud_link)
 
     @app.get("/")
     def index():
@@ -145,7 +153,38 @@ def create_app(demo=False):
         if after > counter:                  # the server restarted: send everything
             points, latest, counter = store.since(0)
         return jsonify(status=link.status(), analysis=latest, readings=points, last_id=counter,
-                       server_time=time.time())
+                       server_time=time.time(), cloud=cloud_link.brief())
+
+    # ---------------------------------------------------------------- optional cloud account
+    def cloud_call(fn):
+        try:
+            return jsonify(ok=True, cloud=fn())
+        except cloud.CloudError as e:
+            return jsonify(ok=False, message=str(e), cloud=cloud_link.status())
+
+    @app.get("/api/cloud/status")
+    def cloud_status():
+        return cloud_call(lambda: cloud_link.status(refresh=request.args.get("refresh") == "1"))
+
+    @app.post("/api/cloud/signin")
+    def cloud_signin():
+        body = request.get_json(silent=True) or {}
+        return cloud_call(lambda: cloud_link.sign_in(body.get("email", ""), body.get("password", "")))
+
+    @app.post("/api/cloud/signout")
+    def cloud_signout():
+        return cloud_call(cloud_link.sign_out)
+
+    @app.post("/api/cloud/location")
+    def cloud_location():
+        body = request.get_json(silent=True) or {}
+        return cloud_call(lambda: (cloud_link.set_location(body.get("lat"), body.get("lon"), body.get("accuracy_m")),
+                                   cloud_link.brief())[1])
+
+    @app.post("/api/cloud/test-alert")
+    def cloud_test_alert():
+        result = cloud_link.send_alert(test=True)
+        return jsonify(ok=result["status"] == "sent", message=result["message"], cloud=cloud_link.status())
 
     @app.get("/api/meta")
     def meta():
