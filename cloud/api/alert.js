@@ -11,8 +11,12 @@
 // limits it to the patient's own profile and alert rows. No service-role key is needed.
 //
 // Environment variables (Vercel project settings):
-//   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS   e.g. smtp.gmail.com, 465, you@gmail.com, app password
-//   MAIL_FROM                                    optional, defaults to "AirWatch <SMTP_USER>"
+//   either EmailJS (your Gmail connected by Google sign-in, no app password):
+//     EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY, EMAILJS_PRIVATE_KEY
+//     (the template must use {{to_email}} as "To", {{subject}} as subject and {{{html}}} as content)
+//   or any SMTP server:
+//     SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS   e.g. smtp.gmail.com, 465, you@gmail.com, app password
+//     MAIL_FROM                                    optional, defaults to "AirWatch <SMTP_USER>"
 //   ALERT_COOLDOWN_MIN                           optional, minutes between real alerts (default 30)
 //   SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY       optional, default to the values in config.js
 import { createClient } from "@supabase/supabase-js";
@@ -99,6 +103,35 @@ function buildEmail(profile, user, a, loc) {
   return { subject, html, text };
 }
 
+// How emails go out. EmailJS (sends through your own Gmail, connected with a Google sign-in, so no
+// app password) is used when its four settings exist; otherwise any SMTP server (Gmail, Brevo...).
+export function mailer() {
+  const env = process.env;
+  if (env.EMAILJS_SERVICE_ID && env.EMAILJS_TEMPLATE_ID && env.EMAILJS_PUBLIC_KEY && env.EMAILJS_PRIVATE_KEY) {
+    return async ({ to, replyTo, subject, html, text }) => {
+      const r = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          service_id: env.EMAILJS_SERVICE_ID, template_id: env.EMAILJS_TEMPLATE_ID,
+          user_id: env.EMAILJS_PUBLIC_KEY, accessToken: env.EMAILJS_PRIVATE_KEY,
+          template_params: { to_email: to, reply_to: replyTo, subject, html, text },
+        }),
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!r.ok) throw new Error(`EmailJS: ${(await r.text()).slice(0, 200) || r.status}`);
+    };
+  }
+  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS } = env;
+  if (SMTP_HOST && SMTP_USER && SMTP_PASS) {
+    const port = Number(SMTP_PORT || 465);
+    const transport = nodemailer.createTransport({ host: SMTP_HOST, port, secure: port === 465, auth: { user: SMTP_USER, pass: SMTP_PASS } });
+    return ({ to, replyTo, subject, html, text }) =>
+      transport.sendMail({ from: env.MAIL_FROM || `AirWatch <${SMTP_USER}>`, to, replyTo, subject, html, text });
+  }
+  return null;
+}
+
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
   const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
@@ -142,17 +175,14 @@ export default async function handler(req, res) {
     return res.status(200).json({ status: "cooldown", message: `An alert was already sent in the last ${cooldown} minute${cooldown === 1 ? "" : "s"}.` });
   }
 
-  const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS } = process.env;
-  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASS) {
-    await record("failed", { error: "Email sending is not configured on the server (SMTP settings)" });
-    return res.status(503).json({ status: "failed", message: "Email sending is not set up on the server yet (SMTP settings in Vercel)." });
+  const send = mailer();
+  if (!send) {
+    await record("failed", { error: "Email sending is not configured on the server (EmailJS or SMTP settings)" });
+    return res.status(503).json({ status: "failed", message: "Email sending is not set up on the server yet (EmailJS or SMTP settings in Vercel)." });
   }
-  const port = Number(SMTP_PORT || 465);
   const mail = buildEmail(p, user, a, loc);
   try {
-    const transport = nodemailer.createTransport({ host: SMTP_HOST, port, secure: port === 465, auth: { user: SMTP_USER, pass: SMTP_PASS } });
-    await transport.sendMail({ from: process.env.MAIL_FROM || `AirWatch <${SMTP_USER}>`, to: p.emergency_email,
-                               replyTo: user.email, subject: mail.subject, html: mail.html, text: mail.text });
+    await send({ to: p.emergency_email, replyTo: user.email, ...mail });
   } catch (e) {
     await record("failed", { error: String(e.message || e).slice(0, 300) });
     return res.status(502).json({ status: "failed", message: "The email could not be sent: " + (e.message || e) });

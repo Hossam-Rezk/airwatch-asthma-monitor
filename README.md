@@ -495,32 +495,48 @@ Only needed if you want your own copy of the website instead of the existing one
 2. In **SQL Editor**, run [`cloud/supabase/schema.sql`](cloud/supabase/schema.sql). It creates the
    `profiles` and `alerts` tables with row-level security, so each user can only see their own rows.
 3. **Authentication → URL Configuration**: set *Site URL* to your Vercel address, e.g. `https://your-app.vercel.app`.
-4. **Authentication → Emails → SMTP Settings**: turn on custom SMTP with the same Gmail account as below
-   (host `smtp.gmail.com`, port `465`). Supabase's built-in mailer only delivers to members of your
-   Supabase team, so without this other people cannot confirm their sign-up.
+4. **Authentication → Emails → SMTP Settings**: turn on custom SMTP (for example Gmail with an app
+   password, or Brevo). Supabase's built-in mailer only delivers to members of your Supabase team, so
+   without this other people cannot confirm their sign-up. Alternatively turn off **Confirm email**
+   under **Authentication → Sign In / Providers → Email**, so new accounts work at once.
 5. Copy the *Project URL* and the *publishable key* (Project Settings → API Keys) into
    `cloud/config.js`, `cloud/api/alert.js` (or the Vercel variables below) and `pc/settings.py`.
 
-**Gmail app password (sends the alert emails).**
+**Alert emails: EmailJS (recommended, no app password).** The emails are sent from your own Gmail,
+connected with a normal Google sign-in. Free for 200 emails a month.
 
-1. Turn on 2-Step Verification for the Gmail account.
-2. Open [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords), create an app
-   password named *AirWatch* and copy the 16 characters. Never put it in the code.
+1. Sign up at [emailjs.com](https://www.emailjs.com).
+2. **Email Services → Add New Service → Gmail → Connect Account**, sign in with Google and allow
+   *Send email on your behalf*. Press **Create Service** and note the **Service ID** (`service_...`).
+3. **Email Templates → Create New Template**. In the template set:
+   - **To Email**: `{{to_email}}`
+   - **Subject**: `{{subject}}`
+   - **Reply To**: `{{reply_to}}`
+   - **Content**: switch the editor to **Code** (`<>`) and replace everything with `{{{html}}}`
+     (three braces, so the formatted alert is kept)
+
+   Save and note the **Template ID** (`template_...`).
+4. **Account → General**: copy the **Public Key**. **Account → Security**: tick
+   *Allow EmailJS API for non-browser applications*, and copy the **Private Key**.
 
 **Vercel (website and alert API).**
 
 1. Import the GitHub repository at [vercel.com/new](https://vercel.com/new) and set **Root Directory**
    to `cloud`. No build command is needed.
-2. Under **Settings → Environment Variables** add:
+2. Under **Settings → Environment Variables** (or `npx vercel env add NAME production` in `cloud/`) add:
 
    | Name | Value |
    |---|---|
-   | `SMTP_HOST` | `smtp.gmail.com` |
-   | `SMTP_PORT` | `465` |
-   | `SMTP_USER` | the Gmail address |
-   | `SMTP_PASS` | the app password (mark it *Sensitive*) |
-   | `MAIL_FROM` | optional, e.g. `AirWatch Alerts <you@gmail.com>` |
+   | `EMAILJS_SERVICE_ID` | `service_...` |
+   | `EMAILJS_TEMPLATE_ID` | `template_...` |
+   | `EMAILJS_PUBLIC_KEY` | the Public Key |
+   | `EMAILJS_PRIVATE_KEY` | the Private Key (mark it *Sensitive*) |
    | `ALERT_COOLDOWN_MIN` | optional, default `30` |
+
+   Instead of EmailJS you can use any SMTP server: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
+   `SMTP_PASS` and `MAIL_FROM` (Gmail: `smtp.gmail.com`, `465` and an
+   [app password](https://myaccount.google.com/apppasswords); Brevo: `smtp-relay.brevo.com`, `587`
+   and its SMTP key). EmailJS is used when its four settings exist.
 
 3. Deploy, then put the address into `CLOUD_PORTAL_URL` in `pc/settings.py`.
 
