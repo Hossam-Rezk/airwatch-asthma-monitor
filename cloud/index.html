@@ -3,29 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AirWatch Account</title>
-  <meta name="description" content="Create your AirWatch account, keep your patient profile and emergency contacts up to date, and see past emergency alerts.">
+  <title>AirWatch Asthma Monitor</title>
+  <meta name="description" content="Connect your AirWatch Pico over USB for live air readings and AI asthma-risk warnings, and keep your emergency contact up to date.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M7 13h12a3 3 0 1 0-3-3M7 18h16a3 3 0 1 1-3 3' stroke='white' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <header class="nav">
     <div class="nav-inner">
-      <a class="brand" href="#profile">
+      <a class="brand" href="#monitor">
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path d="M4 10h9a2.5 2.5 0 1 0-2.5-2.5M4 14h12a2.5 2.5 0 1 1-2.5 2.5"/></svg>
         </span>
-        <span>AirWatch <span class="brand-sub">Account</span></span>
+        <span>AirWatch <span class="brand-sub">Asthma Monitor</span></span>
       </a>
-      <nav class="nav-links" id="navLinks" aria-label="Main" hidden>
-        <a href="#profile" data-page="profile">Profile</a>
-        <a href="#alerts" data-page="alerts">Alerts</a>
-        <a href="#monitor" data-page="monitor">Connect monitor</a>
+      <nav class="nav-links" id="navLinks" aria-label="Main">
+        <a href="#monitor" data-page="monitor">Monitor</a>
+        <a href="#profile" data-page="profile" data-auth>Profile</a>
+        <a href="#alerts" data-page="alerts" data-auth>Alerts</a>
+        <a href="#help" data-page="help">Help</a>
       </nav>
       <div class="nav-user" id="navUser" hidden>
         <span class="muted small" id="navEmail"></span>
         <button class="btn btn-ghost btn-sm" id="signOutBtn">Sign out</button>
       </div>
+      <a class="btn btn-primary btn-sm nav-signin" id="navSignin" href="#signin">Sign in</a>
     </div>
   </header>
 
@@ -43,6 +45,7 @@
           <li>You decide who is contacted, and can turn alerts off at any time</li>
           <li>Only you can see your data</li>
         </ul>
+        <p><a class="btn btn-ghost" href="#monitor">Open the live monitor without an account</a></p>
       </div>
       <div class="card auth-card">
         <div class="tabs" role="tablist">
@@ -80,6 +83,86 @@
         </form>
 
         <p class="form-msg" id="authMsg" role="status"></p>
+      </div>
+    </section>
+
+    <!-- ======================================================= live monitor -->
+    <section class="page monitor-page" id="page-monitor" hidden>
+      <div class="notice-box" id="serialUnsupported" hidden>
+        <strong>This browser cannot talk to USB devices.</strong> Open this page in <strong>Google Chrome</strong> or
+        <strong>Microsoft Edge</strong> on a computer (Windows, macOS, Linux or ChromeOS). Phones, Safari and Firefox
+        are not supported; you can still use your Profile and Alerts here.
+      </div>
+      <div class="top-grid">
+        <div class="card connect-card">
+          <div class="card-head">
+            <h2>Raspberry Pi Pico</h2>
+            <span class="pill" id="connPill">Disconnected</span>
+          </div>
+          <p class="muted small">Plug the Pico into this computer with a USB data cable, press <strong>Connect</strong>
+            and pick it in the browser's list (it is called <em>Board CDC</em> or <em>Pico</em>).</p>
+          <button class="btn btn-primary" id="connectBtn">Connect</button>
+          <button class="btn btn-ghost" id="demoBtn" hidden>Use the simulated Pico</button>
+          <p class="conn-message" id="connMessage">Plug the Pico into a USB port, then press Connect.</p>
+          <dl class="conn-facts">
+            <div><dt>Station</dt><dd id="factStation">–</dd></div>
+            <div><dt>Last reading</dt><dd id="factLast">–</dd></div>
+          </dl>
+        </div>
+
+        <div class="card ai-card" id="aiCard" data-risk="NONE">
+          <div class="card-head">
+            <h2>
+              <svg class="ai-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
+              AI Analysis &amp; Warnings
+            </h2>
+            <span class="muted small" id="aiUpdated"></span>
+          </div>
+          <div class="ai-body">
+            <div class="risk-badge" id="riskBadge">
+              <span class="risk-level" id="riskLevel">–</span>
+              <span class="risk-caption">risk level</span>
+            </div>
+            <div class="ai-text">
+              <h3 id="aiHeadline">Waiting for sensor data</h3>
+              <p class="muted" id="aiIntro">Connect the Pico to start the live analysis of temperature, humidity, air quality and dust.</p>
+              <ul class="factor-list" id="factorList"></ul>
+              <div class="advice" id="adviceBox" hidden>
+                <h4>What to do</h4>
+                <ul id="adviceList"></ul>
+              </div>
+              <ul class="issue-list" id="issueList"></ul>
+              <p class="cloud-note" id="cloudNote" hidden></p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="chart-grid" id="chartGrid"></div>
+
+      <div class="card alert-card">
+        <h2>Emergency email</h2>
+        <div id="alertSignedOut">
+          <p class="muted small">Sign in to have your emergency contact emailed, with your readings and estimated
+            location, if the air stays at <strong>Danger</strong> for 5 minutes. The monitor works without an account.</p>
+          <a class="btn btn-primary btn-sm" href="#signin">Sign in or create an account</a>
+        </div>
+        <div id="alertSignedIn" hidden>
+          <dl class="kv">
+            <dt>Emergency contact</dt><dd id="alertContact">–</dd>
+            <dt>Danger emails</dt><dd id="alertState">–</dd>
+            <dt>Location</dt><dd id="alertLocation">–</dd>
+            <dt>Last alert</dt><dd id="alertLast">None yet</dd>
+          </dl>
+          <div class="btn-row">
+            <button class="btn btn-primary btn-sm" id="shareLocBtn" type="button">Share my location</button>
+            <button class="btn btn-ghost btn-sm" id="testAlertBtn" type="button">Send test alert</button>
+            <a class="btn btn-ghost btn-sm" href="#profile">Edit contact</a>
+          </div>
+          <p class="form-msg" id="alertMsg" role="status"></p>
+          <p class="muted small">Keep this tab open while you are monitoring: the readings, the AI analysis and the
+            emergency email all run in this page.</p>
+        </div>
       </div>
     </section>
 
@@ -144,23 +227,42 @@
       </div>
     </section>
 
-    <!-- ======================================================= link monitor -->
-    <section class="page" id="page-monitor" hidden>
+    <!-- ======================================================= help -->
+    <section class="page" id="page-help" hidden>
       <div class="page-head">
-        <h1>Connect your monitor</h1>
-        <p class="muted">Link the AirWatch dashboard on your computer to this account, once.</p>
+        <h1>Help</h1>
       </div>
-      <div class="card">
+      <div class="card help">
+        <h2>Use the monitor in this website</h2>
         <ol class="steps">
-          <li>Start the AirWatch dashboard on your computer (<code>start.bat</code> or <code>./start.sh</code>).</li>
-          <li>Open the <strong>Account</strong> tab in its top menu.</li>
-          <li>Sign in with the same email and password you use here.</li>
-          <li>Press <strong>Share my location</strong> and allow it, so alerts can include where you are.
-            Without it, the alert gives an approximate area based on your internet connection.</li>
-          <li>Press <strong>Send test alert</strong> to check that your contact receives the email.</li>
+          <li><strong>Prepare the Pico (once).</strong> Install MicroPython and copy the four files from the
+            <code>pico</code> folder onto it, as described in the project README (Thonny or the desktop app's
+            <em>Set up Pico</em> button).</li>
+          <li><strong>Use Chrome or Edge on a computer.</strong> Plug the Pico in with a USB <em>data</em> cable.</li>
+          <li><strong>Connect.</strong> On <a href="#monitor">Monitor</a> press <em>Connect</em> and choose the Pico in the
+            browser's list. Next time it reconnects by itself when you open the page.</li>
+          <li><strong>Watch.</strong> The four graphs update every 3 seconds and the AI panel explains the asthma-trigger
+            risk. The Pico's LED and buzzer follow the same risk level. Keep the tab open.</li>
+          <li><strong>Emergency email (optional).</strong> Sign in, add an emergency contact on your Profile, press
+            <em>Share my location</em> and <em>Send test alert</em> once.</li>
         </ol>
-        <p class="muted small">From then on, if the monitor shows <strong>DANGER</strong> for 5 minutes in a row, your
-          emergency contact gets one email. Another one is only sent if the danger continues after 30 minutes.</p>
+        <h2>Risk levels</h2>
+        <ul class="plain">
+          <li><strong class="t-safe">Safe</strong>: conditions are unlikely to trigger asthma.</li>
+          <li><strong class="t-warning">Warning</strong>: possible triggers. Sensitive people should take care.</li>
+          <li><strong class="t-danger">Danger</strong>: high risk. Avoid the area and follow your asthma action plan.
+            If it lasts 5 minutes, your emergency contact is emailed (at most once every 30 minutes).</li>
+        </ul>
+        <h2>Troubleshooting</h2>
+        <ul class="plain">
+          <li><strong>The Pico is not in the browser's list:</strong> try another cable or USB port; charge-only cables do not carry data.</li>
+          <li><strong>"The port is in use":</strong> close Thonny, the desktop dashboard or another tab with this page.</li>
+          <li><strong>Connected but no readings:</strong> the Pico's files are missing or have an error. Open the Pico in Thonny to see the message.</li>
+          <li><strong>Air quality missing for the first 30 seconds:</strong> normal, the gas sensor is warming up.</li>
+        </ul>
+        <h2>Desktop app</h2>
+        <p class="muted">The same monitor also runs as a desktop app (<code>start.bat</code> / <code>./start.sh</code>,
+          see the README). Sign in on its <em>Account</em> tab to use your emergency contact from there.</p>
       </div>
     </section>
   </main>
@@ -168,13 +270,14 @@
   <footer class="footer">
     <div class="footer-inner">
       <span>AirWatch Asthma Monitor · PRJ-004</span>
-      <span class="muted">Screening aid only, not a medical device. In an emergency call your local emergency number.</span>
+      <span class="muted">Screening aid only, not a medical device. Always follow your doctor's asthma action plan. In an emergency call your local emergency number.</span>
     </div>
   </footer>
 
   <div class="toast" id="toast" role="status" hidden></div>
 
   <script src="/config.js"></script>
+  <script src="/charts.js"></script>
   <script type="module" src="/portal.js"></script>
 </body>
 </html>

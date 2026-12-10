@@ -2,3 +2,4 @@ node_modules/
 _devserver.mjs
 .vercel
 .env*
+test/

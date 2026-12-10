@@ -9,8 +9,13 @@ model warns when the air could trigger asthma. The Pico's RGB LED and buzzer sho
    (MicroPython)  ◄─risk level──   (AI model)
 ```
 
-**Just want to see it?** You don't need any hardware. Do [Step 6](#step-6--get-the-code-and-start-the-dashboard),
-then run `start.bat --demo` (Windows) or `./start.sh --demo` (Linux/macOS).
+**Nothing to install:** open **[airwatch-asthma.vercel.app](https://airwatch-asthma.vercel.app/#monitor)** in
+Chrome or Edge on a computer, plug in the prepared Pico and press **Connect**. The graphs, the AI model
+and the emergency email all run in that page ([details](#use-the-website-instead-no-install)).
+To try it without hardware: [airwatch-asthma.vercel.app/?demo=1#monitor](https://airwatch-asthma.vercel.app/?demo=1#monitor).
+
+**Or run it on your computer:** do [Step 6](#step-6--get-the-code-and-start-the-dashboard),
+then `start.bat --demo` (Windows) or `./start.sh --demo` (Linux/macOS).
 
 ---
 
@@ -286,6 +291,25 @@ unhealthy for sensitive groups, 151–200 unhealthy, 201–300 very unhealthy, 3
 
 ---
 
+### Use the website instead (no install)
+
+The website has the same monitor as the desktop dashboard. You only need the Pico prepared once
+(Steps 1–4) and **Google Chrome or Microsoft Edge on a computer**. Phones, Safari and Firefox cannot open
+USB devices from a web page.
+
+1. Plug the Pico in (close Thonny and the desktop dashboard: only one program can use the port).
+2. Open **[airwatch-asthma.vercel.app](https://airwatch-asthma.vercel.app/#monitor)** → **Monitor** and press **Connect**.
+3. The browser lists the Pico (as *Board CDC* or *Pico*). Select it and press **Connect** in that box.
+4. The graphs and the AI panel start within a few seconds, and the Pico's LED and buzzer follow the risk.
+   Next time, the page reconnects to the Pico by itself, also after the cable was pulled out.
+5. Optional: sign in for the emergency email (see [Step 9](#step-9--cloud-account-and-emergency-emails-optional)).
+   Press **Share my location** and **Send test alert** on the Monitor page once.
+
+Keep the tab open while monitoring: everything runs in the page. The AI model is the same Random
+Forest as on the computer, copied to `cloud/model/model.json` by `pc/export_web_model.py`;
+`cloud/test/engine_check.mjs` checks that the website and the Python code give identical results.
+The rule-based fallback switch for the website is `USE_RULE_BASED_FALLBACK` in `cloud/engine.js`.
+
 ## Step 8 – Calibrate the sensors (recommended)
 
 The default calibration values in `pico/config.py` are only starting guesses. Measure your own
@@ -318,7 +342,7 @@ air stays at DANGER for 5 minutes in a row**, with the latest readings and your 
 2. On **Profile**, fill in your details and your **emergency contact** (name, email and WhatsApp number
    in international format, for example `+201001234567`). Keep *Email my contact…* ticked and press
    **Save changes**. You can edit everything later on the same page.
-3. In the dashboard on your computer open the **Account** tab and sign in with the same email and password.
+3. On the website's **Monitor** page, or in the desktop dashboard's **Account** tab, use the same email and password.
 4. Press **Share my location** and allow it. The location is only sent inside an alert email.
    Without it, the alert gives the approximate area of your internet connection instead.
 5. Press **Send test alert** and check that your contact received the email (also the spam folder).
@@ -536,6 +560,7 @@ computer when shared, otherwise from Vercel's IP-based location headers (city le
 │   ├── cloud.py               optional: cloud sign-in and the 5-minute danger alert
 │   ├── settings.py            settings, including USE_RULE_BASED_FALLBACK
 │   ├── train_model.py         preprocessing, model comparison, evaluation, report
+│   ├── export_web_model.py    copies the trained model to the website (run after retraining)
 │   ├── data/                  Kaggle dataset (+ readings_log.csv at run time)
 │   ├── model/                 model.joblib, metrics.json, model_report.md
 │   └── static/                dashboard (HTML, CSS, JS; graphs need no external library)
@@ -547,6 +572,10 @@ computer when shared, otherwise from Vercel's IP-based location headers (city le
 ├── cloud/                     optional website + alert API (Vercel), accounts in Supabase
 │   ├── index.html, portal.js  sign up / in, profile, emergency contact, alert history
 │   ├── config.js              Supabase URL and public key for the website
+│   ├── monitor.js, engine.js  live monitor: Web Serial link to the Pico, AI engine (model + rules)
+│   ├── charts.js              the same chart code as the dashboard
+│   ├── model/model.json       the trained model for the browser (pc/export_web_model.py)
+│   ├── test/                  engine_check.mjs + fixtures: the browser engine matches Python
 │   ├── api/alert.js           POST /api/alert: emails the emergency contact
 │   ├── supabase/schema.sql    tables, row-level security and sign-up trigger
 │   └── _devserver.mjs         local test server (not deployed)

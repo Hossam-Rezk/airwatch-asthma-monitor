@@ -1,5 +1,6 @@
-// portal.js - AirWatch account portal: sign up / in, patient profile, alert history.
+// portal.js - AirWatch website: live monitor, sign up / in, patient profile, alert history.
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm";
+import { initMonitor } from "/monitor.js";
 
 const { supabaseUrl, supabaseKey } = window.AIRWATCH_CONFIG;
 const sb = createClient(supabaseUrl, supabaseKey);
@@ -9,7 +10,11 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const FIELDS = ["full_name", "date_of_birth", "phone", "city", "asthma_notes", "emergency_name", "emergency_email", "emergency_whatsapp"];
 
 let user = null;
+let session = null;
+let profile = null;              // cached for the monitor's emergency-email card
 let recovering = false;          // arrived from a password-reset email
+const PUBLIC_PAGES = ["monitor", "help"];
+const PRIVATE_PAGES = ["profile", "alerts"];
 
 // ---------------------------------------------------------------- helpers
 function msg(el, text, cls = "") {
@@ -53,9 +58,15 @@ function show(page) {
 }
 function route() {
   if (recovering) return showAuth("newpw");
-  if (!user) return showAuth("signin");
-  const page = (location.hash || "#profile").slice(1);
-  const known = ["profile", "alerts", "monitor"].includes(page) ? page : "profile";
+  const page = location.hash.slice(1);
+  if (PUBLIC_PAGES.includes(page)) {
+    show(page);
+    if (page === "monitor") { monitor.redraw(); monitor.refresh(); }
+    return;
+  }
+  if (!user) return showAuth(page === "signup" ? "signup" : "signin");
+  const known = PRIVATE_PAGES.includes(page) ? page : "monitor";
+  if (known !== page) { location.replace("#" + known); return; }
   show(known);
   if (known === "profile") loadProfile();
   if (known === "alerts") loadAlerts();
@@ -71,11 +82,31 @@ function showAuth(which) {
   msg($("authMsg"), "");
 }
 
-function setUser(u) {
-  user = u;
-  $("navLinks").hidden = $("navUser").hidden = !u;
-  $("navEmail").textContent = u ? u.email : "";
+function setUser(s) {
+  const changed = (s ? s.user.id : null) !== (user ? user.id : null);
+  session = s;
+  user = s ? s.user : null;
+  $("navUser").hidden = !user;
+  $("navSignin").hidden = Boolean(user);
+  document.querySelectorAll("[data-auth]").forEach((a) => (a.hidden = !user));
+  $("navEmail").textContent = user ? user.email : "";
+  if (changed) { profile = null; if (user) fetchProfile(); }
+  monitor.refresh();
 }
+
+async function fetchProfile() {
+  const { data } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
+  profile = data || {};
+  monitor.refresh();
+  return profile;
+}
+
+// the monitor asks for the session: cached, or fresh (refreshed token) right before an alert
+function getSession(fresh) {
+  if (!fresh) return session;
+  return sb.auth.getSession().then(({ data }) => data.session);
+}
+const monitor = initMonitor({ getSession, getProfile: () => (user ? profile : null) });
 
 // ---------------------------------------------------------------- auth forms
 $("tabSignin").onclick = () => showAuth("signin");
@@ -92,7 +123,7 @@ $("signinForm").onsubmit = async (e) => {
   const { error } = await sb.auth.signInWithPassword({ email, password });
   busy(f, false);
   if (error) return msg(out, friendly(error), "error");
-  location.hash = "#profile";
+  location.hash = "#monitor";
 };
 
 $("signupForm").onsubmit = async (e) => {
@@ -142,6 +173,11 @@ $("newPasswordForm").onsubmit = async (e) => {
 };
 
 $("signOutBtn").onclick = async () => {
+  if (monitor.connected()) {
+    await sb.auth.signOut();
+    location.hash = "#monitor";          // keep monitoring; emails stop
+    return;
+  }
   await sb.auth.signOut();
   location.hash = "";
 };
@@ -153,6 +189,8 @@ async function loadProfile() {
   const { data, error } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
   if (error) return msg($("profileMsg"), "Could not load your profile: " + error.message, "error");
   const p = data || {};
+  profile = p;
+  monitor.refresh();
   for (const k of FIELDS) f[k].value = p[k] ?? "";
   f.alerts_enabled.checked = p.alerts_enabled ?? true;
   updateStatus(p);
@@ -195,6 +233,8 @@ $("profileForm").onsubmit = async (e) => {
   for (const k of ["phone", "emergency_whatsapp"]) f[k].value = row[k] || "";
   msg(out, "Saved.", "ok");
   toast("Profile saved.");
+  profile = { ...(profile || {}), ...row };
+  monitor.refresh();
   updateStatus(row);
 };
 
@@ -237,7 +277,7 @@ function rowMsg(text) {
 // ---------------------------------------------------------------- start
 sb.auth.onAuthStateChange((event, session) => {
   if (event === "PASSWORD_RECOVERY") recovering = true;
-  setUser(session ? session.user : null);
+  setUser(session);
   // let supabase-js finish its own work before routing
   setTimeout(route, 0);
 });

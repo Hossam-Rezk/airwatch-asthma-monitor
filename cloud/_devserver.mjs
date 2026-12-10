@@ -8,7 +8,7 @@ import handler from "./api/alert.js";
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const acct = await nodemailer.createTestAccount();
 Object.assign(process.env, { SMTP_HOST: acct.smtp.host, SMTP_PORT: String(acct.smtp.port), SMTP_USER: acct.user, SMTP_PASS: acct.pass, ALERT_COOLDOWN_MIN: "0" });
-const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json" };
 http.createServer(async (req, res) => {
   const url = req.url.split("?")[0];
   if (url === "/api/alert") {
