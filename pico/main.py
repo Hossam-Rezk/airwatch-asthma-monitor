@@ -6,8 +6,11 @@
 #   * accepts {"cmd": "risk", "risk": "DANGER"} from the PC and shows it on the LED and buzzer
 # If the PC stops sending risk levels, the Pico falls back to its own thresholds
 # (config.LOCAL_THRESHOLDS) and adds a blue flash to the LED so you can tell.
+# Pico W / Pico 2 W with a wifi_settings.py file: every reading also goes over Wi-Fi to the
+# AirWatch website, and the risk level comes back the same way (see wifi.py).
 #
-# Files to copy to the Pico: main.py, config.py, sensors.py, alerts.py
+# Files to copy to the Pico: main.py, config.py, sensors.py, alerts.py, wifi.py
+# (+ wifi_settings.py from the website, for Wi-Fi)
 
 import asyncio
 import json
@@ -16,6 +19,7 @@ import sys
 from time import ticks_diff, ticks_ms
 
 import config
+import wifi
 from alerts import AlertController
 from sensors import SensorHub
 
@@ -51,6 +55,10 @@ class Node:
         self.seq = 0
         self.t0 = ticks_ms()
         self.last_pc = None              # ticks_ms of the last risk level from the PC
+        self.uplink = None
+        if wifi.enabled():
+            self.uplink = wifi.Uplink(send)
+            self.uplink.on_risk = self.risk_from_cloud
         self.wdt = None
         if config.WATCHDOG_ENABLED:
             from machine import WDT
@@ -73,6 +81,11 @@ class Node:
         elif cmd == "risk" and msg.get("risk") in RISKS:
             self.last_pc = ticks_ms()
             self.alerts.set("online", msg["risk"])
+
+    def risk_from_cloud(self, risk):
+        if risk in RISKS:
+            self.last_pc = ticks_ms()
+            self.alerts.set("online", risk)
 
     def pc_online(self):
         return self.last_pc is not None and ticks_diff(ticks_ms(), self.last_pc) < config.PC_SILENT_AFTER_S * 1000
@@ -105,6 +118,8 @@ class Node:
                           "uptime_s": ticks_diff(ticks_ms(), self.t0) // 1000, "fw": config.FW_VERSION,
                           "mq135_warming": warming})
                 send(r)
+                if self.uplink:
+                    self.uplink.submit(r)
                 if not self.pc_online():
                     self.alerts.set("offline", local_risk(r))
             except Exception as e:           # keep running whatever one cycle does
@@ -117,6 +132,8 @@ class Node:
     async def main(self):
         asyncio.create_task(self.alerts.run())
         asyncio.create_task(self.read_usb())
+        if self.uplink:
+            asyncio.create_task(self.uplink.run())
         await self.sample()
 
 

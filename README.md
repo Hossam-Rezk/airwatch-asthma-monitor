@@ -204,8 +204,9 @@ tool, which the start script installs.
 1. Install **Thonny** from <https://thonny.org>.
 2. Open Thonny. In the bottom-right corner, click the interpreter name and choose
    **MicroPython (Raspberry Pi Pico)**. The Shell shows `>>>`.
-3. In Thonny, open each of the four files in this project's **`pico/`** folder:
-   `main.py`, `config.py`, `sensors.py`, `alerts.py`.
+3. In Thonny, open each of the five files in this project's **`pico/`** folder:
+   `main.py`, `config.py`, `sensors.py`, `alerts.py`, `wifi.py` (and `wifi_settings.py` if you made
+   one for [Wi-Fi](#connect-over-wi-fi-pico-w--pico-2-w)).
 4. For each file, use **File → Save as… → Raspberry Pi Pico**, and keep exactly the same file name.
 5. Optional test: open `main.py` from the Pico and press the green **Run** button. A line like
    `{"type": "reading", "temperature_c": 24.8, …}` should appear every 3 s. Press **Stop**.
@@ -304,6 +305,29 @@ USB devices from a web page.
    Next time, the page reconnects to the Pico by itself, also after the cable was pulled out.
 5. Optional: sign in for the emergency email (see [Step 9](#step-9--cloud-account-and-emergency-emails-optional)).
    Press **Share my location** and **Send test alert** on the Monitor page once.
+
+#### Connect over Wi-Fi (Pico W / Pico 2 W)
+
+A **Pico W** or **Pico 2 W** can send its readings over Wi-Fi instead of a cable. You can then watch it
+from any browser, phones included, and the Pico only needs a USB charger. It needs an account
+([Step 9](#step-9--cloud-account-and-emergency-emails-optional)).
+
+1. Sign in on the website, open **Monitor**, choose the **Wi-Fi** tab and press **Add or remove Wi-Fi Picos**.
+2. Enter a device name, your Wi-Fi name and password, and press **Create settings file**. The browser
+   downloads **`wifi_settings.py`**. It holds the Wi-Fi password and the device's secret key; the
+   password is not sent to AirWatch, and the key is shown only this once (only its hash is stored).
+3. Put `wifi_settings.py` in the project's `pico/` folder, plug the Pico W into the computer and run
+   **`setup_pico.bat`** (or **Set up Pico** on the dashboard, or copy it with Thonny). The setup copies
+   it together with the firmware.
+4. Power the Pico W from any USB charger. On the website choose it under **Device** and press **Connect**.
+   Its last readings appear at once and new ones about every 3 seconds.
+
+The Pico W must use a **2.4 GHz** network (it has no 5 GHz radio). The risk level from the website's
+AI goes back to the Pico, so the LED and buzzer work as over USB; while no page is watching, the Pico
+uses its own thresholds (blue flash), as without a computer. USB keeps working at the same time.
+How it travels: Pico W → `device_ingest()` in Supabase → the website reads it, runs the AI and writes the
+risk with `device_set_risk()` → the Pico receives it in the answer to its next upload. One day of
+readings is kept. To stop a device, press **Remove** next to it; its key stops working at once.
 
 Keep the tab open while monitoring: everything runs in the page. The AI model is the same Random
 Forest as on the computer, copied to `cloud/model/model.json` by `pc/export_web_model.py`;
@@ -494,6 +518,8 @@ Only needed if you want your own copy of the website instead of the existing one
 1. Create a project at [supabase.com](https://supabase.com) (the free plan is enough).
 2. In **SQL Editor**, run [`cloud/supabase/schema.sql`](cloud/supabase/schema.sql). It creates the
    `profiles` and `alerts` tables with row-level security, so each user can only see their own rows.
+   Then run [`cloud/supabase/wifi_devices.sql`](cloud/supabase/wifi_devices.sql) for Wi-Fi Picos, and put
+   your project URL and publishable key in `CLOUD_URL` / `CLOUD_KEY` in `pico/config.py`.
 3. **Authentication → URL Configuration**: set *Site URL* to your Vercel address, e.g. `https://your-app.vercel.app`.
 4. **Authentication → Emails → SMTP Settings**: turn on custom SMTP (for example Gmail with an app
    password, or Brevo). Supabase's built-in mailer only delivers to members of your Supabase team, so
@@ -547,6 +573,8 @@ throwaway [Ethereal](https://ethereal.email) test inbox instead of a real one.
 ### How the cloud part is built
 
 ```
+Pico W ─Wi-Fi─► Supabase device_ingest() ◄──── website Monitor (Wi-Fi mode) reads readings, writes the risk
+
 Pico ─USB─► dashboard (pc/app.py) ──DANGER for 5 min──► POST /api/alert (Vercel)
                  │  cloud.py signs in to Supabase           │ checks the user's token, reads the
                  │  and keeps the session on this PC        │ profile, emails the contact (Gmail SMTP),
@@ -580,20 +608,23 @@ computer when shared, otherwise from Vercel's IP-based location headers (city le
 │   ├── data/                  Kaggle dataset (+ readings_log.csv at run time)
 │   ├── model/                 model.joblib, metrics.json, model_report.md
 │   └── static/                dashboard (HTML, CSS, JS; graphs need no external library)
-├── pico/                      the four files that go onto the Pico (Set up Pico copies them)
+├── pico/                      the files that go onto the Pico (Set up Pico copies them)
 │   ├── main.py                USB protocol, sampling loop, stand-alone fallback
+│   ├── wifi.py                optional Wi-Fi uplink to the website (Pico W / Pico 2 W)
+│   ├── wifi_settings.py       your Wi-Fi name, password and device key (made by the website; not in git)
 │   ├── config.py              pins, calibration, intervals, thresholds
 │   ├── sensors.py             DHT-22, MQ-135, Sharp dust sensor drivers
 │   └── alerts.py              RGB LED and buzzer patterns
 ├── cloud/                     optional website + alert API (Vercel), accounts in Supabase
 │   ├── index.html, portal.js  sign up / in, profile, emergency contact, alert history
 │   ├── config.js              Supabase URL and public key for the website
-│   ├── monitor.js, engine.js  live monitor: Web Serial link to the Pico, AI engine (model + rules)
+│   ├── monitor.js, engine.js  live monitor: USB (Web Serial) or Wi-Fi link to the Pico, AI engine
 │   ├── charts.js              the same chart code as the dashboard
 │   ├── model/model.json       the trained model for the browser (pc/export_web_model.py)
 │   ├── test/                  engine_check.mjs + fixtures: the browser engine matches Python
 │   ├── api/alert.js           POST /api/alert: emails the emergency contact
 │   ├── supabase/schema.sql    tables, row-level security and sign-up trigger
+│   ├── supabase/wifi_devices.sql  Wi-Fi devices, readings and the device_ingest() function
 │   └── _devserver.mjs         local test server (not deployed)
 └── legacy/                    the earlier Wi-Fi/HTTP server version, kept for reference
 ```

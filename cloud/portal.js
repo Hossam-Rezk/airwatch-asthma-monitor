@@ -106,7 +106,7 @@ function getSession(fresh) {
   if (!fresh) return session;
   return sb.auth.getSession().then(({ data }) => data.session);
 }
-const monitor = initMonitor({ getSession, getProfile: () => (user ? profile : null) });
+const monitor = initMonitor({ sb, getSession, getProfile: () => (user ? profile : null) });
 
 // ---------------------------------------------------------------- auth forms
 $("tabSignin").onclick = () => showAuth("signin");

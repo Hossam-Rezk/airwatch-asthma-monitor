@@ -20,3 +20,4 @@ Thumbs.db
 pc/data/cloud_session.json
 cloud/node_modules/
 cloud/.vercel/
+pico/wifi_settings.py

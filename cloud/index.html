@@ -89,9 +89,9 @@
     <!-- ======================================================= live monitor -->
     <section class="page monitor-page" id="page-monitor" hidden>
       <div class="notice-box" id="serialUnsupported" hidden>
-        <strong>This browser cannot talk to USB devices.</strong> Open this page in <strong>Google Chrome</strong> or
-        <strong>Microsoft Edge</strong> on a computer (Windows, macOS, Linux or ChromeOS). Phones, Safari and Firefox
-        are not supported; you can still use your Profile and Alerts here.
+        <strong>This browser cannot use a USB cable to the Pico.</strong> Use <strong>Wi-Fi</strong> instead (needs a
+        Pico W or Pico 2 W and an account), or open this page in <strong>Google Chrome</strong> or
+        <strong>Microsoft Edge</strong> on a computer for USB.
       </div>
       <div class="top-grid">
         <div class="card connect-card">
@@ -99,8 +99,26 @@
             <h2>Raspberry Pi Pico</h2>
             <span class="pill" id="connPill">Disconnected</span>
           </div>
-          <p class="muted small">Plug the Pico into this computer with a USB data cable, press <strong>Connect</strong>
-            and pick it in the browser's list (it is called <em>Board CDC</em> or <em>Pico</em>).</p>
+          <div class="tabs mode-tabs" role="tablist">
+            <button class="tab active" type="button" id="modeUsb" role="tab">USB cable</button>
+            <button class="tab" type="button" id="modeWifi" role="tab">Wi-Fi</button>
+          </div>
+          <div id="usbHelp">
+            <p class="muted small">Plug the Pico into this computer with a USB data cable, press <strong>Connect</strong>
+              and pick it in the browser's list (it is called <em>Board CDC</em> or <em>Pico</em>).</p>
+          </div>
+          <div id="wifiHelp" hidden>
+            <div id="wifiSignedOut">
+              <p class="muted small">A <strong>Pico W</strong> or <strong>Pico 2 W</strong> can send its readings over
+                Wi-Fi, so you can watch it from any computer or phone. Wi-Fi devices belong to your account.</p>
+              <a class="btn btn-primary btn-sm" href="#signin">Sign in to use Wi-Fi</a>
+            </div>
+            <div id="wifiSignedIn" hidden>
+              <label class="device-pick">Device
+                <select id="wifiDevice"><option value="">Loading…</option></select></label>
+              <button class="btn-link" type="button" id="wifiManageBtn">Add or remove Wi-Fi Picos</button>
+            </div>
+          </div>
           <button class="btn btn-primary" id="connectBtn">Connect</button>
           <button class="btn btn-ghost" id="demoBtn" hidden>Use the simulated Pico</button>
           <p class="conn-message" id="connMessage">Plug the Pico into a USB port, then press Connect.</p>
@@ -135,6 +153,37 @@
               <p class="cloud-note" id="cloudNote" hidden></p>
             </div>
           </div>
+        </div>
+      </div>
+
+      <div class="card wifi-setup" id="wifiSetup" hidden>
+        <div class="card-head">
+          <h2>Wi-Fi Picos</h2>
+          <button class="btn btn-ghost btn-sm" type="button" id="wifiSetupClose">Close</button>
+        </div>
+        <ul class="device-list" id="deviceList"></ul>
+        <form class="form" id="addDeviceForm" autocomplete="off">
+          <h3>Add a Wi-Fi Pico</h3>
+          <p class="muted small">This makes a settings file for your Pico W. The Wi-Fi password only goes into that
+            file; it is not sent to AirWatch.</p>
+          <label>Device name<input name="name" maxlength="60" required placeholder="e.g. Bedroom"></label>
+          <div class="row">
+            <label>Wi-Fi name (SSID) <span class="hint">2.4 GHz network</span><input name="ssid" maxlength="32" required></label>
+            <label>Wi-Fi password<input name="wifipass" type="password" maxlength="63" autocomplete="new-password"></label>
+          </div>
+          <div class="btn-row"><button class="btn btn-primary btn-sm" type="submit" id="addDeviceBtn">Create settings file</button></div>
+          <p class="form-msg" id="deviceMsg" role="status"></p>
+        </form>
+        <div class="device-done" id="deviceDone" hidden>
+          <h3>Settings file ready</h3>
+          <p class="small"><code>wifi_settings.py</code> was downloaded. It holds this device's secret key, which is
+            shown only once. If you lose the file, remove the device and add it again.</p>
+          <a class="btn btn-ghost btn-sm" id="deviceDownload" download="wifi_settings.py">Download again</a>
+          <ol class="small steps">
+            <li>Put <code>wifi_settings.py</code> in the project's <code>pico</code> folder (next to <code>main.py</code>).</li>
+            <li>Plug the Pico W into a computer and run <code>setup_pico.bat</code> (or copy the file to the Pico with Thonny).</li>
+            <li>Power the Pico W from any USB charger. Within a minute it shows up here: choose it under <strong>Device</strong> and press <strong>Connect</strong>.</li>
+          </ol>
         </div>
       </div>
 

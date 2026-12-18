@@ -14,7 +14,8 @@ from pathlib import Path
 from pico_link import find_ports
 
 PICO_DIR = Path(__file__).resolve().parent.parent / "pico"
-FILES = ["config.py", "sensors.py", "alerts.py", "main.py"]     # main.py last: it starts on reset
+FILES = ["config.py", "sensors.py", "alerts.py", "wifi.py", "main.py"]     # main.py last: it starts on reset
+OPTIONAL = ["wifi_settings.py"]   # made by the website for a Wi-Fi Pico; copied when it is in the pico folder
 TIMEOUT_S = 90
 
 log = logging.getLogger("pico_setup")
@@ -50,8 +51,9 @@ def install(port=None):
     elif port not in {p["device"] for p in find_ports()}:
         return {"ok": False, "port": port, "log": "",
                 "message": "{} is not connected any more. Plug the Pico in and pick it from the port list.".format(port)}
-    cmd =[sys.executable, "-m", "mpremote", "connect", port, "cp", *FILES, ":", "+", "reset"]
-    log.info("installing firmware on %s: %s", port, " ".join(FILES))
+    files = [f for f in OPTIONAL if (PICO_DIR / f).exists()] + FILES
+    cmd = [sys.executable, "-m", "mpremote", "connect", port, "cp", *files, ":", "+", "reset"]
+    log.info("installing firmware on %s: %s", port, " ".join(files))
     try:
         r = subprocess.run(cmd, cwd=PICO_DIR, capture_output=True, text=True, timeout=TIMEOUT_S)
     except subprocess.TimeoutExpired:

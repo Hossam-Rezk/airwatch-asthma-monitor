@@ -243,6 +243,163 @@ class PicoLink {
   }
 }
 
+// ==================================================================== the Wi-Fi link (Pico W via Supabase)
+// The Pico W posts each reading to the device_ingest() database function. This page reads the new
+// rows every POLL_MS, scores them with the same AI and writes the risk level back with
+// device_set_risk(); the Pico gets it in the answer to its next upload.
+const POLL_MS = 2000;
+const RISK_RESEND_MS = 4000;
+
+function randomKey() {
+  const b = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function sha256Hex(text) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+const pyString = (s) => JSON.stringify(String(s));   // a JSON string is also a valid Python string literal
+
+class WifiLink {
+  constructor(sb, onMessage, onStatus) {
+    this.sb = sb;
+    this.onMessage = onMessage;
+    this.onStatus = onStatus;
+    this.devices = null;            // null = not loaded
+    this.row = null;                // the device being watched
+    this.state = "disconnected";
+    this.message = "Choose your Wi-Fi Pico, then press Connect.";
+    this.cls = "";
+    this.device = null;
+    this.lastData = null;
+    this.wanted = false;
+    this.lastId = 0;
+    this.timer = null;
+    this.sentRisk = null;
+    this.sentAt = 0;
+  }
+
+  set(state, message, cls = "") {
+    this.state = state;
+    this.message = message;
+    this.cls = cls;
+    this.onStatus();
+  }
+
+  async loadDevices() {
+    const { data, error } = await this.sb.from("devices").select("id,name,station_id,last_seen,created_at").order("created_at");
+    if (error) throw new Error(error.message);
+    this.devices = data;
+    return data;
+  }
+
+  /** Register a device and return the text of its wifi_settings.py (the key is never stored in clear). */
+  async addDevice(name, ssid, password) {
+    const key = randomKey();
+    const { data, error } = await this.sb.from("devices").insert({ name, key_hash: await sha256Hex(key) }).select("id").single();
+    if (error) throw new Error(/device limit/i.test(error.message) ? "You can have up to 5 Wi-Fi Picos. Remove one first." : error.message);
+    await this.loadDevices();
+    return { id: data.id, file: [
+      `# wifi_settings.py - made by the AirWatch website for the device ${pyString(name)}`,
+      "# Copy this file to the Pico W together with the other firmware files. Keep it private:",
+      "# anyone with DEVICE_KEY can send readings as this device.",
+      `WIFI_SSID = ${pyString(ssid)}`,
+      `WIFI_PASSWORD = ${pyString(password)}`,
+      `DEVICE_KEY = ${pyString(key)}`,
+      "" ].join("\n") };
+  }
+
+  async removeDevice(id) {
+    if (this.row && this.row.id === id) await this.disconnect();
+    const { error } = await this.sb.from("devices").delete().eq("id", id);
+    if (error) throw new Error(error.message);
+    await this.loadDevices();
+  }
+
+  async connect(id) {
+    const row = (this.devices || []).find((d) => d.id === id);
+    if (!row) { this.set("disconnected", "Choose a Wi-Fi Pico first, or add one.", "error"); return; }
+    clearTimeout(this.timer);
+    this.wanted = true;
+    this.row = row;
+    this.device = { station_id: row.station_id || row.name };
+    this.lastData = null;
+    this.lastId = 0;
+    this.sentRisk = null;
+    localStorage.setItem("airwatch.wifi", id);
+    this.set("connecting", `Loading ${row.name}…`);
+    // the last few minutes first, so the graphs are not empty
+    const { data, error } = await this.sb.from("device_readings").select("id,created_at,reading")
+      .eq("device_id", id).order("id", { ascending: false }).limit(CHART_POINTS);
+    if (!this.wanted || this.row !== row) return;
+    if (error) { this.wanted = false; this.set("disconnected", `Could not load the readings: ${error.message}`, "error"); return; }
+    for (const r of data.reverse()) {
+      const ts = Date.parse(r.created_at) / 1000;
+      try { this.onMessage(r.reading, { ts, replay: true }); } catch (e) { console.error(e); }
+      this.lastId = Math.max(this.lastId, r.id);
+      this.lastData = ts;
+    }
+    this.set("connected", `Watching ${row.name} over Wi-Fi.`, "ok");
+    this.poll();
+  }
+
+  async poll() {
+    if (!this.wanted) return;
+    const row = this.row;
+    try {
+      const { data, error } = await this.sb.from("device_readings").select("id,created_at,reading")
+        .eq("device_id", row.id).gt("id", this.lastId).order("id").limit(100);
+      if (error) throw new Error(error.message);
+      if (!this.wanted || this.row !== row) return;
+      let risk;
+      for (const r of data) {
+        this.lastId = Math.max(this.lastId, r.id);
+        this.lastData = Date.now() / 1000;
+        const msg = r.reading || {};
+        if (msg.station_id) this.device = { station_id: String(msg.station_id).slice(0, 64), fw: msg.fw };
+        try { risk = this.onMessage(msg, { ts: Date.parse(r.created_at) / 1000 }); } catch (e) { console.error(e); }
+      }
+      if (["SAFE", "WARNING", "DANGER"].includes(risk)) this.sendRisk(risk);
+      if (this.state !== "connected" || this.cls === "error") this.set("connected", `Watching ${row.name} over Wi-Fi.`, "ok");
+    } catch (e) {
+      this.set("connected", e.message === "Failed to fetch" ? "No internet connection. Retrying…" : `Could not read new data: ${e.message}`, "error");
+    }
+    if (this.wanted && this.row === row) this.timer = setTimeout(() => this.poll(), POLL_MS);
+  }
+
+  async sendRisk(risk) {
+    const now = Date.now();
+    if (risk === this.sentRisk && now - this.sentAt < RISK_RESEND_MS) return;
+    this.sentRisk = risk;
+    this.sentAt = now;
+    const { error } = await this.sb.rpc("device_set_risk", { p_device: this.row.id, p_risk: risk });
+    if (error) { console.warn("could not send the risk level to the device:", error.message); this.sentRisk = null; }
+  }
+
+  async disconnect(message = "Disconnected. Press Connect to start again.") {
+    this.wanted = false;
+    clearTimeout(this.timer);
+    localStorage.removeItem("airwatch.wifi");
+    this.row = null;
+    this.device = null;
+    this.lastData = null;
+    this.set("disconnected", message);
+  }
+
+  status() {
+    if (this.state === "connected" && this.cls !== "error") {
+      const name = this.row ? this.row.name : "the Pico";
+      if (this.lastData === null) return { state: "stale", message: `No readings from ${name} yet. Power it on; it needs about a minute to join the Wi-Fi.`, cls: "" };
+      const age = Date.now() / 1000 - this.lastData;
+      if (age > NO_DATA_WARNING_S) return { state: "stale", message: `No readings from ${name} for ${fmtAge(age)}. Check that it is powered and in range of the Wi-Fi.`, cls: "error" };
+    }
+    return { state: this.state, message: this.message, cls: this.cls };
+  }
+}
+function fmtAge(s) {
+  return s < 120 ? `${Math.round(s)} s` : s < 7200 ? `${Math.round(s / 60)} min` : s < 172800 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} days`;
+}
+
 // ==================================================================== danger email
 class DangerWatch {
   constructor(api) {
@@ -320,25 +477,31 @@ class DangerWatch {
 }
 
 // ==================================================================== page
-export function initMonitor({ getSession, getProfile }) {
+export function initMonitor({ sb, getSession, getProfile }) {
   const st = { points: [], counter: 0, charts: {}, latest: null, analyzer: null };
   const watch = new DangerWatch({ getSession, getProfile, onChange: () => renderAlert() });
-  const link = new PicoLink(onReading, renderStatus);
+  const usb = new PicoLink(onReading, renderStatus);
+  const wifi = new WifiLink(sb, onReading, renderStatus);
+  let mode = "usb";
+  let link = usb;                                    // the link shown in the connection card
   const demo = DEMO;
 
-  function onReading(msg) {
+  // opts.ts: when the reading was taken (Wi-Fi); opts.replay: history loaded on connect,
+  // shown in the graphs but not counted by the danger-email timer
+  function onReading(msg, opts = {}) {
     if (!st.analyzer) return undefined;             // the AI model is still loading
+    if (!msg || typeof msg !== "object") return undefined;
     const ok = msg.sensor_ok && typeof msg.sensor_ok === "object" ? msg.sensor_ok : {};
     const reading = Object.fromEntries(FEATURES.map((f) => [f, cleanNumber(msg[f], ...RANGES[f])]));
     reading.sensor_ok = { dht: ok.dht !== false, mq135: ok.mq135 !== false, dust: ok.dust !== false };
     reading.mq135_warming = Boolean(msg.mq135_warming);
     const result = st.analyzer.analyze(reading);
-    const now = Date.now() / 1000;
+    const now = opts.ts || Date.now() / 1000;
     const point = { id: ++st.counter, ts: now, station_id: String(msg.station_id || "").slice(0, 64), ...reading, risk: result.risk };
     st.points.push(point);
     if (st.points.length > HISTORY) st.points.splice(0, st.points.length - HISTORY);
     st.latest = { ...result, ts: now };
-    try { watch.observe(result.risk, point); } catch (e) { console.error(e); }
+    if (!opts.replay) { try { watch.observe(result.risk, point); } catch (e) { console.error(e); } }
     updateCharts();
     updateAnalysis();
     renderAlert();
@@ -431,7 +594,13 @@ export function initMonitor({ getSession, getProfile }) {
     const btn = $("connectBtn");
     btn.textContent = on ? "Disconnect" : "Connect";
     btn.classList.toggle("is-disconnect", on);
-    $("demoBtn").hidden = !demo || on;
+    const signedIn = Boolean(getSession());
+    btn.disabled = mode === "usb" ? !PicoLink.supported() && !demo : !signedIn || (!on && !$("wifiDevice").value);
+    btn.hidden = mode === "wifi" && !signedIn;
+    msg.hidden = mode === "wifi" && !signedIn && !on;
+    $("demoBtn").hidden = !demo || on || mode !== "usb";
+    $("modeUsb").disabled = mode !== "usb" && on;
+    $("modeWifi").disabled = mode !== "wifi" && on;
     $("factStation").textContent = link.device && link.device.station_id ? link.device.station_id : "–";
     $("factLast").textContent = link.lastData ? timeOf(link.lastData) : "–";
   }
@@ -477,14 +646,146 @@ export function initMonitor({ getSession, getProfile }) {
     }
   }
 
+  // ------------------------------------------------------------ Wi-Fi mode
+  function resetData() {
+    st.points = [];
+    st.latest = null;
+    updateCharts();
+    updateAnalysis();
+  }
+
+  function setMode(m) {
+    if (link.wanted || m === mode) return;
+    mode = m;
+    link = m === "wifi" ? wifi : usb;
+    $("modeUsb").classList.toggle("active", m === "usb");
+    $("modeWifi").classList.toggle("active", m === "wifi");
+    $("usbHelp").hidden = m !== "usb";
+    $("wifiHelp").hidden = m !== "wifi";
+    if (m !== "wifi") $("wifiSetup").hidden = true;
+    renderWifi();
+    renderStatus();
+  }
+
+  let syncing = false;
+  let syncedFor = null;              // user id the device list was loaded for
+  async function syncAccount() {
+    const session = getSession();
+    const uid = session ? session.user.id : null;
+    if (!uid) {
+      syncedFor = null;
+      wifi.devices = null;
+      if (wifi.wanted) wifi.disconnect("Signed out. Sign in to watch your Wi-Fi Pico.");
+      $("wifiSetup").hidden = true;
+      renderWifi();
+      return;
+    }
+    if (syncing || syncedFor === uid) { renderWifi(); return; }
+    syncing = true;
+    try {
+      await wifi.loadDevices();
+      syncedFor = uid;
+    } catch (e) {
+      wifi.devices = [];
+      wifi.set("disconnected", `Could not load your devices: ${e.message}`, "error");
+    }
+    syncing = false;
+    renderWifi();
+    const saved = localStorage.getItem("airwatch.wifi");
+    if (saved && st.analyzer && !usb.wanted && !wifi.wanted && wifi.devices.some((d) => d.id === saved)) {
+      setMode("wifi");
+      $("wifiDevice").value = saved;
+      resetData();
+      wifi.connect(saved);
+    }
+  }
+
+  function renderWifi() {
+    const signedIn = Boolean(getSession());
+    $("wifiSignedOut").hidden = signedIn;
+    $("wifiSignedIn").hidden = !signedIn;
+    const sel = $("wifiDevice");
+    const keep = wifi.row ? wifi.row.id : sel.value;
+    const list = wifi.devices;
+    if (!list) sel.replaceChildren(new Option(signedIn ? "Loading…" : "Sign in first", ""));
+    else if (!list.length) sel.replaceChildren(new Option("No Wi-Fi Picos yet: add one below", ""));
+    else {
+      sel.replaceChildren(...list.map((d) => new Option(d.name, d.id)));
+      if (list.some((d) => d.id === keep)) sel.value = keep;
+    }
+    sel.disabled = wifi.wanted || !list || !list.length;
+    const ul = $("deviceList");
+    ul.replaceChildren(...(list || []).map((d) => {
+      const li = el("li");
+      const info = el("div");
+      const seen = d.last_seen ? `last seen ${new Date(d.last_seen).toLocaleString()}` : "never connected yet";
+      info.append(el("strong", "", d.name), el("div", "muted", `${d.station_id ? d.station_id + " · " : ""}${seen}`));
+      const rm = el("button", "btn btn-ghost btn-sm", "Remove");
+      rm.type = "button";
+      rm.onclick = async () => {
+        if (!confirm(`Remove "${d.name}"? Its settings file stops working and its stored readings are deleted.`)) return;
+        rm.disabled = true;
+        try { await wifi.removeDevice(d.id); } catch (e) { say(e.message, "error"); rm.disabled = false; }
+        renderWifi();
+        renderStatus();
+      };
+      li.append(info, rm);
+      return li;
+    }));
+    if (list && !list.length) ul.append(el("li", "muted", "No Wi-Fi Picos yet."));
+  }
+
+  function say(text, cls = "") {
+    const m = $("deviceMsg");
+    m.textContent = text;
+    m.className = `form-msg ${cls}`;
+  }
+
+  let lastUrl = null;
+  async function addDevice(e) {
+    e.preventDefault();
+    const f = e.target;
+    const name = f.name.value.trim(), ssid = f.ssid.value, pass = f.wifipass.value;
+    if (!name || !ssid) { say("Enter a device name and the Wi-Fi name.", "error"); return; }
+    if (pass && pass.length < 8) { say("A Wi-Fi password has at least 8 characters. Leave it empty for an open network.", "error"); return; }
+    $("addDeviceBtn").disabled = true;
+    say("Creating…");
+    try {
+      const { id, file } = await wifi.addDevice(name, ssid, pass);
+      if (lastUrl) URL.revokeObjectURL(lastUrl);
+      lastUrl = URL.createObjectURL(new Blob([file], { type: "text/x-python" }));
+      const a = $("deviceDownload");
+      a.href = lastUrl;
+      a.click();
+      f.reset();
+      say("");
+      $("deviceDone").hidden = false;
+      renderWifi();
+      if (!wifi.wanted) $("wifiDevice").value = id;
+      renderStatus();
+    } catch (err) {
+      say(err.message, "error");
+    }
+    $("addDeviceBtn").disabled = false;
+  }
+
   // ------------------------------------------------------------ start
   buildCharts();
   updateAnalysis();
   const supported = PicoLink.supported();
   $("serialUnsupported").hidden = supported || demo;
-  $("connectBtn").disabled = !supported && !demo;
-  $("connectBtn").addEventListener("click", () => (link.wanted ? link.disconnect() : supported ? link.connect() : link.connectDemo()));
-  $("demoBtn").addEventListener("click", () => link.connectDemo());
+  $("connectBtn").addEventListener("click", () => {
+    if (link.wanted) return link.disconnect();
+    if (mode === "wifi") { resetData(); return wifi.connect($("wifiDevice").value); }
+    return supported ? usb.connect() : usb.connectDemo();
+  });
+  $("demoBtn").addEventListener("click", () => usb.connectDemo());
+  $("modeUsb").addEventListener("click", () => setMode("usb"));
+  $("modeWifi").addEventListener("click", () => setMode("wifi"));
+  $("wifiDevice").addEventListener("change", renderStatus);
+  $("wifiManageBtn").addEventListener("click", () => { $("wifiSetup").hidden = false; $("deviceDone").hidden = true; $("wifiSetup").scrollIntoView({ behavior: "smooth", block: "start" }); });
+  $("wifiSetupClose").addEventListener("click", () => { $("wifiSetup").hidden = true; });
+  $("addDeviceForm").addEventListener("submit", addDevice);
   $("shareLocBtn").addEventListener("click", () => watch.shareLocation(true, sayAlert));
   $("testAlertBtn").addEventListener("click", async () => {
     const b = $("testAlertBtn");
@@ -498,17 +799,19 @@ export function initMonitor({ getSession, getProfile }) {
     navigator.permissions.query({ name: "geolocation" }).then((p) => { if (p.state === "granted") watch.shareLocation(false, () => {}); }).catch(() => {});
   }
   setInterval(() => { renderStatus(); renderAlert(); }, 1000);
+  if (!supported && !demo) setMode("wifi");
   makeAnalyzer().then((a) => {
     st.analyzer = a;
     renderStatus();
-    link.autoConnect();
+    if (localStorage.getItem("airwatch.wifi")) syncAccount();
+    else usb.autoConnect();
   });
   renderStatus();
   renderAlert();
 
   return {
     redraw: () => Object.values(st.charts).forEach((c) => c.chart.draw()),
-    refresh: renderAlert,
-    connected: () => link.wanted,
+    refresh: () => { syncAccount(); renderAlert(); },
+    connected: () => usb.wanted || wifi.wanted,
   };
 }

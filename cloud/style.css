@@ -220,3 +220,15 @@ ul.plain li { margin-bottom: 8px; }
   .risk-badge { width: 110px; height: 110px; }
   .nav-signin { margin-left: auto; }
 }
+
+/* ---------- Wi-Fi mode */
+.mode-tabs { margin-bottom: 12px; }
+.device-pick { display: flex; flex-direction: column; gap: 6px; font-size: .84rem; font-weight: 600; color: #3b4654; margin-bottom: 4px; }
+.device-pick select { font: inherit; font-weight: 400; padding: 9px 10px; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+.wifi-setup { margin-bottom: 18px; }
+.wifi-setup h3 { margin: 0; font-size: 1rem; }
+.device-list { list-style: none; padding: 0; margin: 0 0 18px; display: flex; flex-direction: column; gap: 8px; }
+.device-list li { display: flex; align-items: center; gap: 12px; justify-content: space-between; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: .9rem; }
+.device-list .muted { font-size: .8rem; }
+.device-done { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 14px; }
+.device-done .steps { padding-left: 1.2em; line-height: 1.6; }

@@ -13,6 +13,15 @@ DEBUG = False                     # True prints extra log lines (the PC ignores 
 # and listens for the risk level the PC sends back. No Wi-Fi or IP settings are needed.
 PC_SILENT_AFTER_S = 12            # no risk update from the PC for this long -> local fallback
 
+# --------------------------------------------------------------------------- Wi-Fi link to the website (Pico W / Pico 2 W)
+# Optional. The Wi-Fi name, password and device key go in wifi_settings.py, which the website
+# makes for you (Monitor -> Wi-Fi -> Add a Wi-Fi Pico). Without that file the Pico uses USB only.
+CLOUD_URL = "https://lrckqucxstdxgxsrxchu.supabase.co"
+CLOUD_KEY = "sb_publishable_xK5kKPlyCq0aNCqYBTProA_3elRsMQ3"   # public key, safe to share
+WIFI_CONNECT_TIMEOUT_S = 20
+WIFI_RETRY_S = 15                 # wait this long after a failed connection before trying again
+CLOUD_TIMEOUT_S = 8
+
 # --------------------------------------------------------------------------- pin map (GPIO numbers)
 PIN_DHT = 15                      # DHT-22 data, pin 20 (3-pin module, pull-up on the module)
 PIN_DUST_ADC = 26                 # Sharp Vo through divider, ADC0, pin 31
