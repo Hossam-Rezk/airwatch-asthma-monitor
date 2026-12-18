@@ -232,3 +232,23 @@ ul.plain li { margin-bottom: 8px; }
 .device-list .muted { font-size: .8rem; }
 .device-done { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 14px; }
 .device-done .steps { padding-left: 1.2em; line-height: 1.6; }
+
+/* ---------- Readings & logs */
+.rd-toolbar { display: grid; grid-template-columns: minmax(220px, 420px) auto; gap: 4px 16px; align-items: end; margin-bottom: 18px; }
+.rd-toolbar .device-pick { margin: 0; }
+.rd-toolbar .form-msg, .rd-toolbar .rd-stats { grid-column: 1 / -1; }
+.rd-actions { display: flex; gap: 10px; }
+.rd-stats { display: flex; flex-wrap: wrap; gap: 10px; }
+.rd-stats:empty { display: none; }
+.rd-stat { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; min-width: 90px; }
+.rd-stat-value { font-weight: 700; font-size: .95rem; }
+.rd-stat-label { font-size: .75rem; color: var(--muted); }
+.rd-stat.SAFE .rd-stat-value { color: var(--safe); }
+.rd-stat.WARNING .rd-stat-value { color: #b45309; }
+.rd-stat.DANGER .rd-stat-value { color: var(--danger); }
+#page-readings .card { margin-bottom: 18px; }
+#page-readings .table-wrap { max-height: 520px; overflow-y: auto; }
+#page-readings thead th { position: sticky; top: 0; background: #fff; }
+td.nowrap { white-space: nowrap; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .rd-toolbar { grid-template-columns: 1fr; } }

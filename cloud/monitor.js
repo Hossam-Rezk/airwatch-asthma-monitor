@@ -10,7 +10,9 @@ import { makeAnalyzer, cleanNumber, FEATURES, RANGES, HIGH, UNITS } from "/engin
 const PICO_VID = 0x2e8a;
 const BAUD = 115200;
 const NO_DATA_WARNING_S = 15;
-const HISTORY = 720;
+const HISTORY = 720;                  // readings kept for the graphs and the AI panel
+const LOG_MAX = 30000;                // readings kept for the Readings page / Excel (about 25 h at one per 3 s)
+const EVENTS_MAX = 5000;
 const CHART_POINTS = 120;
 const PARAMS = new URLSearchParams(location.search);
 const DEMO = PARAMS.has("demo");      // ?demo=1 offers a simulated Pico, for trying the page without hardware
@@ -457,6 +459,7 @@ class DangerWatch {
       result = { status: "failed", message: e.message === "Failed to fetch" ? "No internet connection." : e.message };
     }
     this.last = { ...result, ts: Date.now() / 1000, test };
+    if (this.api.log) this.api.log("Emergency email", `${test ? "Test alert" : "Danger alert"}: ${result.status}. ${result.message}`);
     this.api.onChange();
     return result;
   }
@@ -478,8 +481,26 @@ class DangerWatch {
 
 // ==================================================================== page
 export function initMonitor({ sb, getSession, getProfile }) {
-  const st = { points: [], counter: 0, charts: {}, latest: null, analyzer: null };
-  const watch = new DangerWatch({ getSession, getProfile, onChange: () => renderAlert() });
+  const st = { points: [], log: [], events: [], counter: 0, charts: {}, latest: null, analyzer: null,
+    lastRisk: null, lastState: null, listeners: [] };
+  const watch = new DangerWatch({ getSession, getProfile, onChange: () => renderAlert(), log: logEvent });
+
+  function logEvent(kind, text) {
+    st.events.push({ ts: Date.now() / 1000, kind, text });
+    if (st.events.length > EVENTS_MAX) st.events.splice(0, st.events.length - EVENTS_MAX);
+    st.listeners.forEach((f) => f());
+  }
+  function sourceName() {
+    return link === wifi ? `Wi-Fi${wifi.row ? ": " + wifi.row.name : ""}` : usb.demo ? "Simulated Pico" : "USB";
+  }
+  /** One raw Pico message -> cleaned reading + AI result (also used for stored Wi-Fi history). */
+  function score(msg) {
+    const ok = msg.sensor_ok && typeof msg.sensor_ok === "object" ? msg.sensor_ok : {};
+    const reading = Object.fromEntries(FEATURES.map((f) => [f, cleanNumber(msg[f], ...RANGES[f])]));
+    reading.sensor_ok = { dht: ok.dht !== false, mq135: ok.mq135 !== false, dust: ok.dust !== false };
+    reading.mq135_warming = Boolean(msg.mq135_warming);
+    return { reading, result: st.analyzer.analyze(reading) };
+  }
   const usb = new PicoLink(onReading, renderStatus);
   const wifi = new WifiLink(sb, onReading, renderStatus);
   let mode = "usb";
@@ -491,16 +512,21 @@ export function initMonitor({ sb, getSession, getProfile }) {
   function onReading(msg, opts = {}) {
     if (!st.analyzer) return undefined;             // the AI model is still loading
     if (!msg || typeof msg !== "object") return undefined;
-    const ok = msg.sensor_ok && typeof msg.sensor_ok === "object" ? msg.sensor_ok : {};
-    const reading = Object.fromEntries(FEATURES.map((f) => [f, cleanNumber(msg[f], ...RANGES[f])]));
-    reading.sensor_ok = { dht: ok.dht !== false, mq135: ok.mq135 !== false, dust: ok.dust !== false };
-    reading.mq135_warming = Boolean(msg.mq135_warming);
-    const result = st.analyzer.analyze(reading);
+    const { reading, result } = score(msg);
     const now = opts.ts || Date.now() / 1000;
     const point = { id: ++st.counter, ts: now, station_id: String(msg.station_id || "").slice(0, 64), ...reading, risk: result.risk };
     st.points.push(point);
     if (st.points.length > HISTORY) st.points.splice(0, st.points.length - HISTORY);
     st.latest = { ...result, ts: now };
+    if (!opts.replay) {                              // Wi-Fi history is on the Readings page under its device
+      st.log.push({ ...point, source: sourceName(), headline: result.headline });
+      if (st.log.length > LOG_MAX) st.log.splice(0, st.log.length - LOG_MAX);
+      if (result.risk !== st.lastRisk) {
+        logEvent("Risk level", `${st.lastRisk ? st.lastRisk + " → " : ""}${result.risk}: ${result.headline}`);
+        st.lastRisk = result.risk;
+      }
+      st.listeners.forEach((f) => f());
+    }
     if (!opts.replay) { try { watch.observe(result.risk, point); } catch (e) { console.error(e); } }
     updateCharts();
     updateAnalysis();
@@ -585,6 +611,11 @@ export function initMonitor({ sb, getSession, getProfile }) {
   // ------------------------------------------------------------ connection card
   function renderStatus() {
     const s = link.status();
+    if (s.state !== st.lastState) {
+      if (st.lastState !== null || s.state !== "disconnected") logEvent("Connection", `${sourceName()}: ${STATE_TEXT[s.state] || s.state}. ${s.message}`);
+      st.lastState = s.state;
+      if (s.state === "disconnected") st.lastRisk = null;
+    }
     $("connPill").textContent = STATE_TEXT[s.state] || s.state;
     $("connPill").className = `pill ${s.state}`;
     const msg = $("connMessage");
@@ -813,5 +844,12 @@ export function initMonitor({ sb, getSession, getProfile }) {
     redraw: () => Object.values(st.charts).forEach((c) => c.chart.draw()),
     refresh: () => { syncAccount(); renderAlert(); },
     connected: () => usb.wanted || wifi.wanted,
+    // for the Readings page
+    sessionReadings: () => st.log,
+    events: () => st.events,
+    devices: () => wifi.devices,
+    ready: () => Boolean(st.analyzer),
+    score: (msg) => score(msg),
+    onUpdate: (f) => st.listeners.push(f),
   };
 }

@@ -1,6 +1,7 @@
 // portal.js - AirWatch website: live monitor, sign up / in, patient profile, alert history.
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/+esm";
 import { initMonitor } from "/monitor.js";
+import { initReadings } from "/readings.js";
 
 const { supabaseUrl, supabaseKey } = window.AIRWATCH_CONFIG;
 const sb = createClient(supabaseUrl, supabaseKey);
@@ -13,7 +14,7 @@ let user = null;
 let session = null;
 let profile = null;              // cached for the monitor's emergency-email card
 let recovering = false;          // arrived from a password-reset email
-const PUBLIC_PAGES = ["monitor", "help"];
+const PUBLIC_PAGES = ["monitor", "readings", "help"];
 const PRIVATE_PAGES = ["profile", "alerts"];
 
 // ---------------------------------------------------------------- helpers
@@ -62,6 +63,7 @@ function route() {
   if (PUBLIC_PAGES.includes(page)) {
     show(page);
     if (page === "monitor") { monitor.redraw(); monitor.refresh(); }
+    if (page === "readings") readings.show();
     return;
   }
   if (!user) return showAuth(page === "signup" ? "signup" : "signin");
@@ -107,6 +109,7 @@ function getSession(fresh) {
   return sb.auth.getSession().then(({ data }) => data.session);
 }
 const monitor = initMonitor({ sb, getSession, getProfile: () => (user ? profile : null) });
+const readings = initReadings({ sb, monitor, getSession });
 
 // ---------------------------------------------------------------- auth forms
 $("tabSignin").onclick = () => showAuth("signin");

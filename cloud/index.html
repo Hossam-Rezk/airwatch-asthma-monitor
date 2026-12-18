@@ -19,6 +19,7 @@
       </a>
       <nav class="nav-links" id="navLinks" aria-label="Main">
         <a href="#monitor" data-page="monitor">Monitor</a>
+        <a href="#readings" data-page="readings">Readings</a>
         <a href="#profile" data-page="profile" data-auth>Profile</a>
         <a href="#alerts" data-page="alerts" data-auth>Alerts</a>
         <a href="#help" data-page="help">Help</a>
@@ -271,6 +272,49 @@
           <table>
             <thead><tr><th>Time</th><th>Result</th><th>Sent to</th><th>Danger since</th><th>Readings</th><th>Location</th></tr></thead>
             <tbody id="alertsBody"><tr><td colspan="6" class="muted center">No alerts yet.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================= readings & logs -->
+    <section class="page" id="page-readings" hidden>
+      <div class="page-head">
+        <h1>Readings &amp; logs</h1>
+        <p class="muted">Every reading with its AI risk level, and what happened while you were monitoring.
+          Download it all as an Excel workbook.</p>
+      </div>
+      <div class="card rd-toolbar">
+        <label class="device-pick">Readings from
+          <select id="rdSource"></select></label>
+        <div class="rd-actions">
+          <button class="btn btn-primary" type="button" id="rdDownload">Download Excel (.xlsx)</button>
+        </div>
+        <p class="form-msg" id="rdMsg" role="status"></p>
+        <div class="rd-stats" id="rdStats"></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>Readings</h2>
+          <span class="muted small" id="rdCount"></span>
+        </div>
+        <div class="table-wrap">
+          <table class="rd-table">
+            <thead><tr><th>Time</th><th>Source</th><th>Station</th><th>Temperature °C</th><th>Humidity %</th>
+              <th>Air quality (AQI)</th><th>Dust µg/m³</th><th>Risk</th></tr></thead>
+            <tbody id="rdBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>Event log</h2>
+          <span class="muted small">this browser tab: connections, risk changes, emails</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Time</th><th>Type</th><th>Details</th></tr></thead>
+            <tbody id="evBody"></tbody>
           </table>
         </div>
       </div>
